@@ -40,3 +40,4 @@ The repository includes the calibrated structural inputs, the compressed higher-
 
 - [ ] Refine the segment shapes, joint positions, and in-flight posture of all 6 legs using anatomical references.
 - [ ] Resolve wing–body overlap at stroke reversal while preserving the wing outline. Verify clearance between each wing and the thorax, abdomen, and legs throughout the wingbeat. [Current clearance measurements](results/wing-clearance.json)
+- [ ] Add right-side lighting to the flight viewer.
