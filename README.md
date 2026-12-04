@@ -35,3 +35,8 @@ Open [localhost:8081](http://127.0.0.1:8081/). To edit the TypeScript viewer, ru
 | Visualization | React, TypeScript, and Three.js synchronize the body, wings, airflow, and traces. [Viewer source](web/wake/) |
 
 The repository includes the calibrated structural inputs, the compressed higher-rate trajectory, and the code for the coupled simulation. Instructions for running the mechanics and generating new fields are in [Reproducing the flight](SIMULATION.md). Anatomical meshes derive from FlyBody. Wing geometry and kinematic calibration use FlyRanch and RoboFly. Melis, Siwanowicz, and Dickinson released the kinematic data under CC0. [CaltechDATA record](https://doi.org/10.22002/aypcy-ck464) · [Sources and licenses](NOTICE.txt)
+
+## To do
+
+- [ ] Refine the segment shapes, joint positions, and in-flight posture of all 6 legs using anatomical references.
+- [ ] Resolve wing–body overlap at stroke reversal while preserving the wing outline. Verify clearance between each wing and the thorax, abdomen, and legs throughout the wingbeat. [Current clearance measurements](results/wing-clearance.json)
