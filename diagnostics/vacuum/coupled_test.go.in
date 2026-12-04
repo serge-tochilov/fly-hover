@@ -1,0 +1,327 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+	"testing"
+)
+
+type modeSpec struct {
+	I                 [3]vector   // flat-wing inertia about its fixed root in body coordinates
+	W, SX, SY         []float64   // natural angular frequencies and mass-normalized coordinate projections
+	Mid               [][]float64 // midspan transverse shapes of elastic modes
+	Nodes             [][]float64 // shapes at every grid node
+	Chord             float64
+	air               *panelAir
+	external          *panelLoad // spatially integrated CFD tractions held over a structural substep
+	passivePitchK     float64    // additional body-fixed root stiffness about neutral pitch, N m/rad
+	passiveDeviationK float64    // additional body-fixed stiffness about neutral deviation, N m/rad
+}
+
+func (p *modeSpec) airLoad(omega vector, eta, velocity *modalArray) panelLoad {
+	if p.external == nil {
+		return p.air.evaluate(omega, eta, velocity)
+	}
+	load := *p.external
+	load.power = dot(omega, load.moment)
+	for i := range p.W {
+		load.power += velocity[i] * load.elastic[i]
+	}
+	return load
+}
+
+const maxModes = 64
+
+type modalArray [maxModes]float64
+type flexWing struct {
+	q, omega      vector
+	eta, velocity modalArray
+}
+type wingAccel struct {
+	alpha, angleRate vector
+	elastic          modalArray
+}
+
+func crossv(a, b vector) vector {
+	return vector{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
+}
+func addv(a, b vector, scale float64) vector {
+	return vector{a[0] + scale*b[0], a[1] + scale*b[1], a[2] + scale*b[2]}
+}
+func product(a [3]vector, b vector) vector { return vector{dot(a[0], b), dot(a[1], b), dot(a[2], b)} }
+
+// Euler rates per unit body-frame angular velocity, inverse of localAxes.
+func ratesMap(q vector) [3]vector {
+	st, ct := math.Sincos(q[1])
+	se, ce := math.Sincos(q[2])
+	return [3]vector{{ce / ct, 0, se / ct}, {se, 0, -ce}, {-st * ce / ct, 1, -st * se / ct}}
+}
+
+func solveSPD(m [3]vector, f vector) vector {
+	a, b, c := m[0][0], m[0][1], m[0][2]
+	d, e, g := m[1][1]-b*b/a, m[1][2]-b*c/a, m[2][2]-c*c/a
+	f[1] -= b * f[0] / a
+	f[2] -= c * f[0] / a
+	g -= e * e / d
+	if !(a > 0 && d > 0 && g > 0) {
+		panic("nonpositive rotational inertia")
+	}
+	z := (f[2] - e*f[1]/d) / g
+	y := (f[1] - e*z) / d
+	return vector{(f[0] - b*y - c*z) / a, y, z}
+}
+
+// Angular-momentum balance in the rotating root frame and transverse
+// acceleration of each material point. q, omega and the surface all evolve.
+// Integrate elastic and viscous terms at the implicit midpoint. Two
+// angular/mode couplings appear with the same coefficient by virtual work.
+func (p *modeSpec) midpoint(s flexWing, guess wingAccel, tr thorax, m *transmission, steer vector, gain, h, zeta float64) (wingAccel, float64) {
+	dh := h * .5
+	Q := ratesMap(addv(s.q, guess.angleRate, dh))
+	om := addv(s.omega, guess.alpha, dh)
+	midAngles := addv(s.q, guess.angleRate, dh)
+	link := m.link(tr, midAngles, gain)
+	J := p.I
+	var dJ [3]vector
+	var Bvel vector
+	var offset, inv, etaMid, vMid modalArray
+	spin := om[0]*om[0] + om[1]*om[1]
+	for i, w := range p.W {
+		v := s.velocity[i] + dh*guess.elastic[i]
+		eta := s.eta[i] + dh*v
+		etaMid[i], vMid[i] = eta, v
+		X, Y := p.SX[i], p.SY[i]
+		J[0][0] += eta * eta
+		J[1][1] += eta * eta
+		J[0][2] -= X * eta
+		J[1][2] -= Y * eta
+		dJ[0][0] += 2 * eta * v
+		dJ[1][1] += 2 * eta * v
+		dJ[0][2] -= X * v
+		dJ[1][2] -= Y * v
+		Bvel[0] += Y * v
+		Bvel[1] -= X * v
+		kEff := w*w - spin
+		inv[i] = 1 / (1 + 2*dh*zeta*w + dh*dh*kEff)
+		offset[i] = inv[i] * (-om[2]*(om[0]*X+om[1]*Y) - kEff*(s.eta[i]+dh*s.velocity[i]) - 2*zeta*w*s.velocity[i])
+	}
+	J[2][0], J[2][1] = J[0][2], J[1][2]
+	dJ[2][0], dJ[2][1] = dJ[0][2], dJ[1][2]
+	angularMom := addv(product(J, om), Bvel, 1)
+	rhs := addv(vector{}, crossv(om, angularMom), -1)
+	rhs = addv(rhs, product(dJ, om), -1)
+	if p.air != nil || p.external != nil {
+		load := p.airLoad(om, &etaMid, &vMid)
+		rhs = addv(rhs, load.moment, 1)
+		for i := range p.W {
+			offset[i] += inv[i] * load.elastic[i]
+		}
+	}
+	mat := J
+	// This elastic moment acts about a body-fixed rest angle. Only the
+	// fitted moving linkage transmits reaction to the thoracic oscillator.
+	rhs = addv(rhs, Q[2], -p.passivePitchK*(midAngles[2]-m.support.rest[2]))
+	rhs = addv(rhs, Q[1], -p.passiveDeviationK*(midAngles[1]-m.support.rest[1]))
+	oldrate := product(Q, s.omega)
+	for i, b := range m.support.damping {
+		tau := steer[i] + link.spring[i] + b*(link.speedArm[i]*tr.speed-oldrate[i])
+		rhs = addv(rhs, Q[i], tau)
+		for j := 0; j < 3; j++ {
+			for k := j; k < 3; k++ {
+				mat[j][k] += dh * b * Q[i][j] * Q[i][k]
+			}
+		}
+	}
+	for i := range p.W {
+		X, Y := p.SX[i], p.SY[i]
+		mat[0][0] -= Y * Y * inv[i]
+		mat[0][1] += X * Y * inv[i]
+		mat[1][1] -= X * X * inv[i]
+		rhs[0] -= Y * offset[i]
+		rhs[1] += X * offset[i]
+	}
+	var a wingAccel
+	a.alpha = solveSPD(mat, rhs)
+	a.angleRate = product(Q, addv(s.omega, a.alpha, dh))
+	for i := range p.W {
+		a.elastic[i] = offset[i] - inv[i]*(p.SY[i]*a.alpha[0]-p.SX[i]*a.alpha[1])
+	}
+	return a, m.reaction(link, tr, a.angleRate)
+}
+
+func (p *modeSpec) update(s *flexWing, a wingAccel, h float64) {
+	s.q = addv(s.q, a.angleRate, h)
+	s.omega = addv(s.omega, a.alpha, h)
+	for i := range p.W {
+		s.eta[i] += h * (s.velocity[i] + h*.5*a.elastic[i])
+		s.velocity[i] += h * a.elastic[i]
+	}
+}
+
+func (p *modeSpec) section(s *flexWing) []float64 {
+	z := make([]float64, len(p.Mid))
+	for i, row := range p.Mid {
+		for j, x := range row {
+			z[i] += x * s.eta[j]
+		}
+	}
+	return z
+}
+
+func TestCoupledDryWing(t *testing.T) {
+	runCoupledWing(t, 0)
+}
+
+func TestCoupledWingInAir(t *testing.T) {
+	runCoupledWing(t, standardAir)
+}
+
+func runCoupledWing(t *testing.T, density float64) {
+	t.Helper()
+	tag := os.Getenv("VAC_CASE")
+	if tag == "" {
+		tag = "base-16"
+	}
+	steps := 50
+	if value := os.Getenv("VAC_SUBSTEPS"); value != "" {
+		var err error
+		steps, err = strconv.Atoi(value)
+		if err != nil || steps <= 0 {
+			t.Fatal("invalid substeps")
+		}
+	}
+	zeta := .05
+	if value := os.Getenv("VAC_DAMP"); value != "" {
+		var err error
+		zeta, err = strconv.ParseFloat(value, 64)
+		if err != nil || zeta < 0 {
+			t.Fatal("invalid damping")
+		}
+	}
+	var p modeSpec
+	b, err := os.ReadFile("modes-" + tag + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(b, &p); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.W) > maxModes {
+		t.Fatal("mode capacity")
+	}
+	c := fixture(t)
+	d := c.Drive
+	w := 2 * math.Pi * c.FlyHz
+	h := supportFor(d, w)
+	g, err := buildWing(c.Geometry, spanCells, chordCells)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := "coupled"
+	if density > 0 {
+		p.air = preparePanelAir(g, &p, density)
+		prefix = "air-coupled"
+	}
+	table, err := torqueLibrary(d, h, g, w, calibrationPhases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode, err := fitTransmission(d, h, w, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dt := neuralDT / float64(steps)
+	states := make([]filterState, len(d.Cells))
+	var reference [2]drive
+	s := [2]flexWing{{q: h.rest}, {q: h.rest}}
+	osc := thorax{x: .02}
+	var old [2]wingAccel
+	var oldAcc float64
+	out, err := os.Create(fmt.Sprintf("%s-%s-%d-%.2f.csv", prefix, tag, steps, zeta))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := bufio.NewWriter(out)
+	fmt.Fprint(f, "time,thorax")
+	for side := 0; side < 2; side++ {
+		for _, axis := range []string{"stroke", "deviation", "pitch"} {
+			fmt.Fprintf(f, ",%s%d", axis, side)
+		}
+		for j := range p.Mid {
+			fmt.Fprintf(f, ",z%d_%d", side, j)
+		}
+	}
+	fmt.Fprintln(f)
+	for tick := 10000; tick < 25150; tick++ {
+		signal := neuralDrive(tick, d.Cells, states)
+		if tick < driveStart {
+			if tick >= 15000 {
+				for side, v := range signal {
+					reference[side].power += v.power / 5000
+					for i, a := range v.steering {
+						reference[side].steering[i] += a / 5000
+					}
+				}
+			}
+			continue
+		}
+		powerRef := (reference[0].power + reference[1].power) * .5
+		power := (signal[0].power + signal[1].power) / (2 * powerRef)
+		var gain [2]float64
+		var weights [2][12]float64
+		for side, v := range signal {
+			if power > 0 {
+				gain[side] = v.power / (powerRef * power)
+			}
+			for i, a := range v.steering {
+				weights[side][i] = steerGain * (a - reference[side].steering[i]) * v.power / powerRef
+			}
+		}
+		for sub := 0; sub < steps; sub++ {
+			if tick >= 24600 && sub%max(1, steps/10) == 0 {
+				fmt.Fprintf(f, "%.10f,%.12g", float64(tick)*neuralDT+float64(sub)*dt, osc.x)
+				for side := range s {
+					for _, ang := range s[side].q {
+						fmt.Fprintf(f, ",%.12g", ang)
+					}
+					for _, z := range p.section(&s[side]) {
+						fmt.Fprintf(f, ",%.12g", z)
+					}
+				}
+				fmt.Fprintln(f)
+			}
+			a := old
+			acc := oldAcc
+			for iter := 0; iter < 3; iter++ {
+				sm := thorax{x: osc.x + .5*dt*(osc.speed+.5*dt*acc), speed: osc.speed + .5*dt*acc}
+				reaction := 0.
+				for side := range s {
+					steer := steeringMoment(table, sm, w, weights[side])
+					var load float64
+					a[side], load = p.midpoint(s[side], a[side], sm, &mode, steer, gain[side], dt, zeta)
+					reaction += load
+				}
+				acc = mode.acceleration(sm, power, reaction)
+			}
+			for i := range s {
+				p.update(&s[i], a[i], dt)
+			}
+			osc.x += dt * (osc.speed + .5*dt*acc)
+			osc.speed += dt * acc
+			old, oldAcc = a, acc
+		}
+		if math.IsNaN(osc.x) || math.Abs(osc.x) > 20 {
+			t.Fatalf("unstable near %g s", float64(tick)*neuralDT)
+		}
+	}
+	if err = f.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err = out.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

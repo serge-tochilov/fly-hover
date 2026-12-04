@@ -1,0 +1,138 @@
+package main
+
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"testing"
+)
+
+type modalPanel struct {
+	x, y, dragArea float64
+	mean, gx, gy   []float64
+}
+
+type panelAir struct {
+	panels []modalPanel
+}
+
+type panelLoad struct {
+	moment  vector
+	elastic modalArray
+	power   float64
+}
+
+// Project the existing 160 panels onto the same modal basis used for inertia.
+// Mean shape is also the virtual displacement per unit modal coordinate.
+func preparePanelAir(g *wingGrid, modes *modeSpec, density float64) *panelAir {
+	if len(modes.Nodes) != g.count || density <= 0 {
+		panic("invalid wing geometry or air density")
+	}
+	n := len(modes.W)
+	air := &panelAir{panels: make([]modalPanel, len(g.panels))}
+	for i, cell := range g.panels {
+		p := modalPanel{x: cell.x, y: cell.y, dragArea: .5 * density * normalDrag * cell.area}
+		p.mean, p.gx, p.gy = make([]float64, n), make([]float64, n), make([]float64, n)
+		k := cell.node
+		a, b, c, d := modes.Nodes[k], modes.Nodes[k+1], modes.Nodes[k+g.stride], modes.Nodes[k+g.stride+1]
+		for j := range p.mean {
+			p.mean[j] = .25 * (a[j] + b[j] + c[j] + d[j])
+			p.gx[j] = .5 * (a[j] - b[j] + c[j] - d[j]) / cell.width
+			p.gy[j] = .5*(c[j]+d[j]-a[j]-b[j])/g.dy - cell.sweep*p.gx[j]
+		}
+		air.panels[i] = p
+	}
+	return air
+}
+
+// Quasi-steady crossflow on the instantaneous deformed sheet in still air.
+// A panel's normal speed includes root motion and its own elastic velocity.
+// Pressure performs work on both the root and the elastic coordinates.
+func (air *panelAir) evaluate(omega vector, eta, velocity *modalArray) panelLoad {
+	var load panelLoad
+	for _, p := range air.panels {
+		var z, dz, zx, zy float64
+		for j, mean := range p.mean {
+			z += mean * eta[j]
+			dz += mean * velocity[j]
+			zx += p.gx[j] * eta[j]
+			zy += p.gy[j] * eta[j]
+		}
+		lever := vector{p.y + z*zy, -p.x - z*zx, p.y*zx - p.x*zy}
+		speed := dot(omega, lever) + dz // normal speed times sqrt(1+|grad z|²)
+		forceZ := -p.dragArea * math.Abs(speed) * speed / (1 + zx*zx + zy*zy)
+		load.moment = addv(load.moment, lever, forceZ)
+		for j, mean := range p.mean {
+			load.elastic[j] += forceZ * mean
+		}
+		load.power += forceZ * speed
+	}
+	return load
+}
+
+func TestPressureOnMovingModes(t *testing.T) {
+	data, err := os.ReadFile("modes-base-16.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var modes modeSpec
+	if err = json.Unmarshal(data, &modes); err != nil {
+		t.Fatal(err)
+	}
+	c := fixture(t)
+	grid, err := buildWing(c.Geometry, spanCells, chordCells)
+	if err != nil {
+		t.Fatal(err)
+	}
+	air := preparePanelAir(grid, &modes, standardAir)
+	q := vector{.6, -.18, .91}
+	qdot := vector{1412, -135, 680}
+	axes := localAxes(q)
+	var omega vector
+	for i, a := range axes {
+		omega = addv(omega, a, qdot[i])
+	}
+	var eta, vel modalArray
+	for i, w := range modes.W {
+		eta[i] = 2e-6 / w * math.Sin(float64(i+1))
+		vel[i] = 3e-6 * math.Cos(float64(i+1))
+	}
+	original := grid.workspace()
+	for i, row := range modes.Nodes {
+		for j, v := range row {
+			original.w[i] += v * eta[j]
+		}
+	}
+	original.rate = qdot
+	original.orientFacets(axes, standardAir)
+	original.distributePressure()
+	fixed := air.evaluate(omega, &eta, &modalArray{})
+	for i, a := range axes {
+		if math.Abs(dot(a, fixed.moment)-original.reaction[i]) > 1e-21 {
+			t.Fatal("fixed-shape root torque differs from original pressure law")
+		}
+	}
+	for i := range modes.W {
+		var want float64
+		for k, row := range modes.Nodes {
+			want += row[i] * original.loads[k]
+		}
+		if math.Abs(want-fixed.elastic[i]) > 1e-12 {
+			t.Fatal("modal force differs from nodal projection")
+		}
+	}
+	for _, om := range []vector{omega, {}} {
+		load := air.evaluate(om, &eta, &vel)
+		work := dot(om, load.moment)
+		for j := range modes.W {
+			work += vel[j] * load.elastic[j]
+		}
+		if load.power >= 0 || math.Abs(work-load.power) > 1e-12*math.Abs(load.power) {
+			t.Fatal("aerodynamic work mismatch", work, load.power)
+		}
+	}
+	rest := air.evaluate(vector{}, &eta, &modalArray{})
+	if rest != (panelLoad{}) {
+		t.Fatal("stationary wing experiences a force in still air")
+	}
+}

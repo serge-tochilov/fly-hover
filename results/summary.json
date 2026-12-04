@@ -1,0 +1,257 @@
+{
+  "recording": {
+    "frames": 421,
+    "shape_xyz": [
+      128,
+      112,
+      224
+    ],
+    "spacing_um": 109.33749999999999,
+    "first_ms": 31.57142857143084,
+    "last_ms": 91.57142857144015,
+    "step_ms": 0.14285714285711126,
+    "min_boundary_clearance_cells": 18.52042989225174,
+    "min_distance_between_recorded_wing_nodes_um": 3.7049270840612407,
+    "boundary_check": [
+      {
+        "frame": 0,
+        "interior_masked_fraction_left_right": [
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "frame": 210,
+        "interior_masked_fraction_left_right": [
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "frame": 420,
+        "interior_masked_fraction_left_right": [
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "archive_sha256": "02156afc4cbb5d7075bd97c592e557215c7316c0209e8b5259a69c720f1b03b3",
+    "archive_bytes": 13053436596
+  },
+  "weight_uN": 9.525885610499992,
+  "mass_mg": 0.9713699999999993,
+  "launch_and_end_rpy_deg": [
+    [
+      0.0,
+      40.254347122068744,
+      0.0
+    ],
+    [
+      17.026724825189454,
+      35.277991587431906,
+      -7.942512745075812
+    ]
+  ],
+  "max_orientation_change_deg": 14.544638091773933,
+  "first_dorsal_axis_below_horizontal_ms_after_release": null,
+  "launch_and_end_unwrapped_nose_heading_in_world_xz_deg": [
+    40.254347122068744,
+    35.53879700514246
+  ],
+  "com_displacement_xyz_mm": [
+    0.15366143048120134,
+    -0.9934491491552213,
+    0.10326223734950941
+  ],
+  "excursion_min_max_xyz_mm": [
+    [
+      0.0,
+      -0.9934491491552213,
+      -0.026487479662288628
+    ],
+    [
+      0.1738865495107508,
+      0.00013540513142798696,
+      0.14156142553769957
+    ]
+  ],
+  "mean_velocity_xyz_mm_s": [
+    2.561023841352958,
+    -16.557485819251117,
+    1.721037289158223
+  ],
+  "end_velocity_xyz_mm_s": [
+    -0.7874086816089904,
+    -56.425583035092835,
+    -7.493471664026381
+  ],
+  "mean_wing_vertical_force_uN": [
+    4.7370717918676055,
+    4.8367438349045
+  ],
+  "mean_body_vertical_force_uN": -0.16949470773611353,
+  "mean_vertical_force_over_weight": 0.98723848926655,
+  "beat_count": 11,
+  "mean_beat_frequency_hz": 199.38213265191538,
+  "beats": [
+    {
+      "start_ms": 33.2934745399855,
+      "end_ms": 38.31495744341794,
+      "frequency_hz": 199.14436018819265,
+      "mean_vertical_force_over_weight": 1.00256605500021,
+      "mean_wing_vertical_force_uN": [
+        4.842107534972286,
+        4.8576648818246
+      ]
+    },
+    {
+      "start_ms": 38.31495744341794,
+      "end_ms": 43.33105120402987,
+      "frequency_hz": 199.35831500047678,
+      "mean_vertical_force_over_weight": 0.9874375044604201,
+      "mean_wing_vertical_force_uN": [
+        4.76003243377645,
+        4.794813126708097
+      ]
+    },
+    {
+      "start_ms": 43.33105120402987,
+      "end_ms": 48.32343411050578,
+      "frequency_hz": 200.30514861006412,
+      "mean_vertical_force_over_weight": 1.0160923132289812,
+      "mean_wing_vertical_force_uN": [
+        4.894340734345497,
+        4.91877163588419
+      ]
+    },
+    {
+      "start_ms": 48.32343411050578,
+      "end_ms": 53.29532254405267,
+      "frequency_hz": 201.1308204851676,
+      "mean_vertical_force_over_weight": 1.0652286747167348,
+      "mean_wing_vertical_force_uN": [
+        5.127030030685359,
+        5.165433467880482
+      ]
+    },
+    {
+      "start_ms": 53.29532254405267,
+      "end_ms": 58.27257128039373,
+      "frequency_hz": 200.91421043488631,
+      "mean_vertical_force_over_weight": 1.0794379836466883,
+      "mean_wing_vertical_force_uN": [
+        5.194330112541763,
+        5.256532828854054
+      ]
+    },
+    {
+      "start_ms": 58.27257128039373,
+      "end_ms": 63.27320866673142,
+      "frequency_hz": 199.97450779616875,
+      "mean_vertical_force_over_weight": 1.035444276465382,
+      "mean_wing_vertical_force_uN": [
+        4.9829873875572295,
+        5.070526735915562
+      ]
+    },
+    {
+      "start_ms": 63.27320866673142,
+      "end_ms": 68.2855172689144,
+      "frequency_hz": 199.5088649498704,
+      "mean_vertical_force_over_weight": 0.9881177761830262,
+      "mean_wing_vertical_force_uN": [
+        4.753750424524286,
+        4.845037267628504
+      ]
+    },
+    {
+      "start_ms": 68.2855172689144,
+      "end_ms": 73.30645868572121,
+      "frequency_hz": 199.16583703858004,
+      "mean_vertical_force_over_weight": 0.987152816169359,
+      "mean_wing_vertical_force_uN": [
+        4.7269997873805405,
+        4.855606612183622
+      ]
+    },
+    {
+      "start_ms": 73.30645868572121,
+      "end_ms": 78.347277090199,
+      "frequency_hz": 198.38048502435527,
+      "mean_vertical_force_over_weight": 0.9465233443406276,
+      "mean_wing_vertical_force_uN": [
+        4.540136078822129,
+        4.66270788225829
+      ]
+    },
+    {
+      "start_ms": 78.347277090199,
+      "end_ms": 83.40923885264009,
+      "frequency_hz": 197.55186762172593,
+      "mean_vertical_force_over_weight": 0.9153182555041418,
+      "mean_wing_vertical_force_uN": [
+        4.388743161707795,
+        4.521676606761625
+      ]
+    },
+    {
+      "start_ms": 83.40923885264009,
+      "end_ms": 88.4639146074713,
+      "frequency_hz": 197.83662662124425,
+      "mean_vertical_force_over_weight": 0.9060267180180835,
+      "mean_wing_vertical_force_uN": [
+        4.327074710464356,
+        4.487623269170578
+      ]
+    }
+  ],
+  "max_side_difference_stroke_deviation_pitch_deg": [
+    1.4150935989494116,
+    0.6769280874609763,
+    2.796590435561654
+  ],
+  "peak_socket_difference_um": 0.10121931585158994,
+  "sampled_max_force_residual": 0.024977495151077604,
+  "sampled_max_wall_error_cells": 0.001269425044240768,
+  "free_trace_rows": 1681,
+  "free_rows_with_lateral_pressure_search": 34,
+  "max_lateral_face_samples_per_wing": [
+    3,
+    2
+  ],
+  "linear_impulse_discrepancy_over_weight_seconds": 0.0006674825806838779,
+  "angular_impulse_discrepancy_over_integrated_absolute_torque": 0.000657829514912869,
+  "interaction_control": {
+    "res": 24,
+    "control": {
+      "peak_vertical_N": [
+        0.0,
+        0.0
+      ],
+      "absolute_vertical_impulse_Ns": [
+        0.0,
+        0.0
+      ]
+    },
+    "left_moved": {
+      "peak_vertical_N": [
+        5.3345825538085855e-06,
+        1.0094938474767118e-07
+      ],
+      "absolute_vertical_impulse_Ns": [
+        3.296128975409547e-09,
+        6.260688056257258e-11
+      ]
+    },
+    "right_moved": {
+      "peak_vertical_N": [
+        1.0094905741772466e-07,
+        5.334563001299779e-06
+      ],
+      "absolute_vertical_impulse_Ns": [
+        6.263207981641889e-11,
+        3.295972719549618e-09
+      ]
+    }
+  }
+}

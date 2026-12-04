@@ -1,0 +1,190 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"math"
+	"os"
+	"testing"
+)
+
+// Two massive elastic wings exchange torque with the same finite-inertia
+// thorax. CFD supplies a separate world-derived traction to each material wing.
+type bilateralSolid struct {
+	wings                                        [2]flexWing
+	accel                                        [2]wingAccel
+	osc                                          thorax
+	thoracicAccel, time, powerWork, steeringWork float64
+}
+
+type savedWing struct {
+	Q, Omega, Alpha, Rate  vector
+	Eta, Velocity, Elastic modalArray
+}
+type solidCheckpoint struct {
+	Wings                                                              [2]savedWing
+	Position, Speed, Accel, Time, PowerWork, SteeringWork, Drive, Bias float64
+}
+
+func (s bilateralSolid) save(m *recordedMotor) solidCheckpoint {
+	c := solidCheckpoint{Position: s.osc.x, Speed: s.osc.speed, Accel: s.thoracicAccel, Time: s.time,
+		PowerWork: s.powerWork, SteeringWork: s.steeringWork, Drive: m.driveGain, Bias: m.flipBias}
+	for i, w := range s.wings {
+		a := s.accel[i]
+		c.Wings[i] = savedWing{w.q, w.omega, a.alpha, a.angleRate, w.eta, w.velocity, a.elastic}
+	}
+	return c
+}
+func (c solidCheckpoint) restore(m *recordedMotor) bilateralSolid {
+	s := bilateralSolid{osc: thorax{x: c.Position, speed: c.Speed}, thoracicAccel: c.Accel, time: c.Time, powerWork: c.PowerWork, steeringWork: c.SteeringWork}
+	for i, w := range c.Wings {
+		s.wings[i] = flexWing{q: w.Q, omega: w.Omega, eta: w.Eta, velocity: w.Velocity}
+		s.accel[i] = wingAccel{alpha: w.Alpha, angleRate: w.Rate, elastic: w.Elastic}
+	}
+	m.driveGain, m.flipBias = c.Drive, c.Bias
+	return s
+}
+
+func (r *bilateralSolid) step(p *modeSpec, m *transmission, motor *recordedMotor, loads *[2]panelLoad, dt float64) bool {
+	a, acc := r.accel, r.thoracicAccel
+	signals := motor.sides[int((r.time+.5*dt)/neuralDT)]
+	power := .5 * (signals[0].power + signals[1].power) * motor.driveGain
+	var mid thorax
+	var steer [2]vector
+	for iteration := 0; iteration < 5; iteration++ {
+		mid = thorax{x: r.osc.x + .5*dt*(r.osc.speed+.5*dt*acc), speed: r.osc.speed + .5*dt*acc}
+		reaction := 0.
+		for side, s := range r.wings {
+			signal := signals[side]
+			steer[side] = steeringMoment(motor.table, mid, m.omega, signal.steering)
+			steer[side][2] += phasePitchTorque(motor.pitchTorqueNNm, mid, m.omega, signal.power)
+			steer[side][2] += motor.flipTorque(addv(s.q, a[side].angleRate, .5*dt), a[side].angleRate, m.omega, signal.power)
+			p.external = &loads[side]
+			var torque float64
+			a[side], torque = p.midpoint(s, a[side], mid, m, steer[side], 1, dt, 0)
+			reaction += torque
+		}
+		acc = m.acceleration(mid, power, reaction)
+	}
+	next := r.wings
+	work, loss, steering := 0., dt*m.intrinsicDrag*mid.speed*mid.speed, 0.
+	for side, s := range r.wings {
+		b := a[side]
+		for j, rate := range b.angleRate {
+			if !(dt*math.Abs(rate) < .025) || (j == 1 && dt*math.Abs(rate) >= .04*math.Abs(math.Cos(s.q[1]))) {
+				return false
+			}
+		}
+		load := &loads[side]
+		work += dt * dot(addv(s.omega, b.alpha, .5*dt), load.moment)
+		for j := range p.W {
+			work += dt * (s.velocity[j] + .5*dt*b.elastic[j]) * load.elastic[j]
+		}
+		steering += dt * dot(steer[side], b.angleRate)
+		link := m.link(mid, addv(s.q, b.angleRate, .5*dt), 1)
+		for j, d := range m.support.damping {
+			dv := link.speedArm[j]*mid.speed - b.angleRate[j]
+			loss += dt * d * dv * dv
+		}
+		p.update(&next[side], b, dt)
+	}
+	nextOsc := thorax{x: r.osc.x + dt*mid.speed, speed: r.osc.speed + dt*acc}
+	gains := [2]float64{1, 1}
+	before := p.mechanicalEnergy(m, r.osc, r.wings, gains)
+	after := p.mechanicalEnergy(m, nextOsc, next, gains)
+	muscle := dt * m.muscleTorque(mid, power) * mid.speed
+	if !(after > 0 && math.Abs(after-before-work+loss-muscle-steering) < 2e-8*before) {
+		return false
+	}
+	r.wings, r.accel, r.osc, r.thoracicAccel = next, a, nextOsc, acc
+	r.time += dt
+	r.powerWork += muscle
+	r.steeringWork += steering
+	return true
+}
+
+func (r *bilateralSolid) advance(p *modeSpec, m *transmission, motor *recordedMotor, loads *[2]panelLoad, dt float64, depth int) bool {
+	if r.step(p, m, motor, loads, dt) {
+		return true
+	}
+	return depth < 20 && r.advance(p, m, motor, loads, dt/2, depth+1) && r.advance(p, m, motor, loads, dt/2, depth+1)
+}
+
+func runBilateralServer(t *testing.T, p *modeSpec, m *transmission, ramp springRamp, seed recoil) {
+	t.Helper()
+	if seed.motor == nil {
+		t.Fatal("bilateral flight requires motor recording")
+	}
+	// Start at the calibrated reversal shape, with no impulsive wall velocity
+	// in the initially quiescent air. The two neural streams start immediately.
+	seed.s.omega, seed.s.velocity = vector{}, modalArray{}
+	r := bilateralSolid{wings: [2]flexWing{seed.s, seed.s}, osc: seed.osc}
+	trial := r
+	enc, dec := json.NewEncoder(os.Stdout), json.NewDecoder(os.Stdin)
+	for {
+		var cmd struct {
+			Action                     string
+			Dt, DriveGain, FlipBiasDeg float64
+			Wings                      [2]flowCommand
+			Checkpoint                 solidCheckpoint
+		}
+		if err := dec.Decode(&cmd); err == io.EOF {
+			return
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		switch cmd.Action {
+		case "checkpoint":
+			if err := enc.Encode(r.save(seed.motor)); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		case "restore":
+			r = cmd.Checkpoint.restore(seed.motor)
+			trial = r
+		case "state":
+			trial = r
+		case "accept":
+			r = trial
+		case "trim":
+			if !(cmd.DriveGain >= .5 && cmd.DriveGain <= 2.4 && math.Abs(cmd.FlipBiasDeg) <= 30) {
+				t.Fatal("invalid trim")
+			}
+			seed.motor.driveGain, seed.motor.flipBias = cmd.DriveGain, cmd.FlipBiasDeg*math.Pi/180
+			trial = r
+		case "try":
+			if !(cmd.Dt > 0 && cmd.Dt <= 1e-4) {
+				t.Fatal("invalid step")
+			}
+			var loads [2]panelLoad
+			for side, w := range cmd.Wings {
+				if len(w.Force) != len(p.Nodes) {
+					t.Fatal("missing wing force", side)
+				}
+				loads[side].moment = w.Moment
+				for i, row := range p.Nodes {
+					for j, x := range row {
+						loads[side].elastic[j] += x * w.Force[i]
+					}
+				}
+			}
+			trial = r
+			n := int(math.Ceil(cmd.Dt / .5e-6))
+			model := ramp.at(*m, ramp.fraction(r.time+.5*cmd.Dt))
+			for i := 0; i < n; i++ {
+				if !trial.advance(p, &model, seed.motor, &loads, cmd.Dt/float64(n), 0) {
+					t.Fatal("bilateral structural midpoint failed", r.time)
+				}
+			}
+		default:
+			t.Fatal("unknown bilateral instruction", cmd.Action)
+		}
+		var out [2]wallState
+		for side, wing := range trial.wings {
+			out[side] = wall(p, recoil{s: wing, osc: trial.osc, powerWork: trial.powerWork, steeringWork: trial.steeringWork})
+		}
+		if err := enc.Encode(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

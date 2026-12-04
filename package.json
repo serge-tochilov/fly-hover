@@ -1,0 +1,22 @@
+{
+  "name": "fly-hover",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "web": "tsc --noEmit && esbuild web/app.tsx --bundle --minify --charset=utf8 --legal-comments=inline --outfile=build/app.js",
+    "build": "tsc --noEmit && node scripts/build-viewer.mjs",
+    "wingbeat": "npm run web && go run . -export wingbeat.html"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.160.0",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,397 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"math"
+	"os"
+	"testing"
+)
+
+var releaseMedium = flag.String("release-medium", "air", "air or vacuum")
+var releaseModes = flag.String("release-modes", "modes-base-32.json", "wing elastic mode file")
+var releaseStepNS = flag.Int("release-step-ns", 1000, "integration step in nanoseconds")
+var releaseRest = flag.String("release-rest", "fitted", "fitted or neutral-mean rest angles")
+
+func releaseSetup(t *testing.T) (capture, *wingGrid, modeSpec) {
+	t.Helper()
+	c := fixture(t)
+	g, err := buildWing(c.Geometry, spanCells, chordCells)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p modeSpec
+	b, err := os.ReadFile(*releaseModes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(b, &p); err != nil {
+		t.Fatal(err)
+	}
+	return c, g, p
+}
+
+func referenceVelocity(coeff []vector, w, phase float64) (vector, vector) {
+	q, rate := calibrationPose(coeff, w, phase)
+	var omega vector
+	for j, axis := range localAxes(q) {
+		omega = addv(omega, axis, rate[j])
+	}
+	return q, omega
+}
+
+func referenceMotion(coeff []vector, w, phase float64) [5]float64 {
+	const delta = 1e-5
+	_, om := referenceVelocity(coeff, w, phase)
+	_, plus := referenceVelocity(coeff, w, phase+delta)
+	_, minus := referenceVelocity(coeff, w, phase-delta)
+	angularAcceleration := addv(plus, minus, -1)
+	scale := w / (2 * delta)
+	return [5]float64{om[0], om[1], om[2], om[2]*om[0] - scale*angularAcceleration[1],
+		om[2]*om[1] + scale*angularAcceleration[0]}
+}
+
+type releaseState struct {
+	Q, Omega            vector
+	Eta, Velocity       modalArray
+	PreparationCycles   int
+	RelativePeriodError float64
+}
+
+// Initialize the membrane and its velocity on a full-amplitude reference
+// stroke. All Fourier harmonics retain their phase. Both media use this state.
+func TestPrepareRelease(t *testing.T) {
+	c, g, p := releaseSetup(t)
+	p.air = preparePanelAir(g, &p, standardAir)
+	w := 2 * math.Pi * c.FlyHz
+	const samples = 5000
+	dt := 1 / (c.FlyHz * samples)
+	path := make([][5]float64, samples)
+	for j := range path {
+		path[j] = referenceMotion(c.Drive.Neutral, w, 2*math.Pi*(float64(j)+.5)/samples)
+	}
+	var s flexWing
+	var a modalArray
+	var discrepancy float64
+	const rampCycles = 8
+	var n int
+	for n = 1; n <= 80; n++ {
+		previous := s
+		for j, motion := range path {
+			if n <= rampCycles {
+				r := (float64(n-1) + (float64(j)+.5)/samples) / rampCycles
+				blend := r * r * r * (10 + r*(-15+6*r))
+				for k := range motion {
+					motion[k] *= blend
+				}
+			}
+			p.heldStep(&s, motion, dt, 0, &a)
+		}
+		var delta, norm float64
+		for i, f := range p.W {
+			delta += math.Pow((s.eta[i]-previous.eta[i])*f, 2) + math.Pow(s.velocity[i]-previous.velocity[i], 2)
+			norm += math.Pow(s.eta[i]*f, 2) + s.velocity[i]*s.velocity[i]
+		}
+		discrepancy = math.Sqrt(delta / norm)
+		if n > rampCycles && discrepancy < 1e-4 {
+			break
+		}
+	}
+	if n > 80 || math.IsNaN(discrepancy) {
+		t.Fatalf("membrane preparation did not settle: %g", discrepancy)
+	}
+	q, om := referenceVelocity(c.Drive.Neutral, w, 0)
+	saved := releaseState{q, om, s.eta, s.velocity, n, discrepancy}
+	b, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile("release-state.json", b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("same-phase membrane state agreed to %.3g after %d periods", discrepancy, n)
+}
+
+type recoil struct {
+	s                                           flexWing
+	osc                                         thorax
+	a                                           wingAccel
+	acc, energy, loss                           float64
+	time, powerWork, steeringWork, internalLoss float64
+	springWork                                  float64
+	motor                                       *recordedMotor
+}
+
+// The one-wing CFD domain represents bilateral symmetric motion. Project the
+// recorded signals onto their symmetric component after side-specific filtering.
+const motorStartTick = 25000
+
+type recordedMotor struct {
+	samples                       []drive
+	sides                         [][2]drive
+	table                         [][13]vector
+	muteStart, muteEnd            float64
+	driveGain                     float64
+	pitchTorqueNNm                vector  // bias, cosine and sine at the measured thorax phase
+	flipK, flipAngle, flipDamping float64 // optional phase-advanced feathering actuator, SI units
+	flipBias                      float64 // fore-aft trim of both pitch set points, radians
+}
+
+func prepareRecordedMotor(cells []cell, table [][13]vector) (*recordedMotor, error) {
+	motor := &recordedMotor{table: table, driveGain: 1}
+	states := make([]filterState, len(cells))
+	var ref [2]drive
+	for tick := 10000; tick < 30000; tick++ {
+		signal := neuralDrive(tick, cells, states)
+		if tick >= 15000 && tick < driveStart {
+			accumulateReference(&ref, signal)
+		}
+		if tick >= motorStartTick {
+			if ref[0].power+ref[1].power <= 0 {
+				return nil, fmt.Errorf("no recorded power during conditioning")
+			}
+			power, lateral, weights := normalizedDrive(signal, ref)
+			motor.sides = append(motor.sides, [2]drive{
+				{power: power * lateral[0], steering: weights[0]},
+				{power: power * lateral[1], steering: weights[1]},
+			})
+			s := drive{power: power}
+			for j := range s.steering {
+				s.steering[j] = .5 * (weights[0][j] + weights[1][j])
+			}
+			motor.samples = append(motor.samples, s)
+		}
+	}
+	return motor, nil
+}
+
+func (motor *recordedMotor) at(seconds float64) drive {
+	if motor == nil || (seconds >= motor.muteStart && seconds < motor.muteEnd) {
+		return drive{}
+	}
+	return motor.samples[int(math.Floor(seconds/neuralDT))]
+}
+
+// This bilateral steering torque follows the mechanical phase. Both its
+// activation and the power-muscle drive vanish when the recorded input is muted.
+func phasePitchTorque(coeff vector, s thorax, omega, activation float64) float64 {
+	x, y := s.x, -s.speed/omega
+	r := math.Hypot(x, y)
+	torque := coeff[0]
+	if r > 1e-10 {
+		torque += (coeff[1]*x + coeff[2]*y) / r
+	}
+	return 1e-9 * activation * torque
+}
+
+// Change the torsional set point as sweep velocity changes sign. The advance
+// uses stroke displacement near reversal. Air loads and finite torque still
+// determine the pitch reached by the massive flexible wing.
+func (motor *recordedMotor) flipTorque(q, rate vector, omega, activation float64) float64 {
+	target := motor.flipBias + motor.flipAngle*math.Tanh((.45*q[0]-rate[0]/omega)/.55)
+	request := motor.flipK*(target-q[2]) - motor.flipDamping*rate[2]
+	limit := 2 * motor.flipK
+	return activation * math.Max(-limit, math.Min(limit, request))
+}
+
+// A finite rotation can sweep the Euler coordinates quickly when two hinge
+// axes approach alignment. Subdivide from the original state before accepting
+// such a step. No position, velocity, energy, or force is rescaled.
+func releaseStep(p *modeSpec, m *transmission, r *recoil, dt float64) bool {
+	s, osc, a, acc := r.s, r.osc, r.a, r.acc
+	gap := math.Abs(math.Cos(s.q[1]))
+	rates := product(ratesMap(s.q), s.omega)
+	inRange := func(rate vector) bool {
+		return dt*math.Abs(rate[1]) < .04*gap && dt*math.Abs(rate[0]) < .025 && dt*math.Abs(rate[2]) < .025
+	}
+	if !inRange(rates) {
+		return false
+	}
+	signal := r.motor.at(r.time + dt/2)
+	power := signal.power
+	if r.motor != nil {
+		power *= r.motor.driveGain
+	}
+	var mid thorax
+	var steer vector
+	for iter := 0; iter < 5; iter++ {
+		if !inRange(a.angleRate) {
+			return false
+		}
+		mid = thorax{x: osc.x + .5*dt*(osc.speed+.5*dt*acc), speed: osc.speed + .5*dt*acc}
+		var reactive float64
+		if r.motor != nil {
+			steer = steeringMoment(r.motor.table, mid, m.omega, signal.steering)
+			if r.motor.pitchTorqueNNm != (vector{}) {
+				steer[2] += phasePitchTorque(r.motor.pitchTorqueNNm, mid, m.omega, signal.power)
+			}
+			if r.motor.flipK != 0 {
+				steer[2] += r.motor.flipTorque(addv(s.q, a.angleRate, .5*dt), a.angleRate, m.omega, signal.power)
+			}
+		}
+		a, reactive = p.midpoint(s, a, mid, m, steer, 1, dt, 0)
+		acc = m.acceleration(mid, power, 2*reactive)
+	}
+	if !inRange(a.angleRate) {
+		return false
+	}
+	work := 0.
+	if p.air != nil || p.external != nil {
+		var eta, vel modalArray
+		for j := range p.W {
+			vel[j] = s.velocity[j] + .5*dt*a.elastic[j]
+			eta[j] = s.eta[j] + .5*dt*vel[j]
+		}
+		load := p.airLoad(addv(s.omega, a.alpha, .5*dt), &eta, &vel)
+		work = -2 * load.power * dt
+	}
+	powerWork := dt * m.muscleTorque(mid, power) * mid.speed
+	steeringWork := 2 * dt * dot(steer, a.angleRate)
+	internalLoss := dt * m.intrinsicDrag * mid.speed * mid.speed
+	if m.support.damping != (vector{}) {
+		link := m.link(mid, addv(s.q, a.angleRate, .5*dt), 1)
+		for j, b := range m.support.damping {
+			v := link.speedArm[j]*mid.speed - a.angleRate[j]
+			internalLoss += 2 * dt * b * v * v
+		}
+	}
+	p.update(&s, a, dt)
+	osc.x += dt * (osc.speed + .5*dt*acc)
+	osc.speed += dt * acc
+	energy := p.mechanicalEnergy(m, osc, [2]flexWing{s, s}, [2]float64{1, 1})
+	if !(energy > 0 && math.Abs(energy+work+internalLoss-powerWork-steeringWork-r.energy) < 2e-8*r.energy) {
+		return false
+	}
+	r.s, r.osc, r.a, r.acc, r.energy = s, osc, a, acc, energy
+	r.loss += work
+	r.time += dt
+	r.powerWork += powerWork
+	r.steeringWork += steeringWork
+	r.internalLoss += internalLoss
+	return true
+}
+
+func advanceRelease(p *modeSpec, m *transmission, r *recoil, dt float64, depth int, deepest *int) bool {
+	if releaseStep(p, m, r, dt) {
+		*deepest = max(*deepest, depth)
+		return true
+	}
+	if depth == 24 {
+		return false
+	}
+	return advanceRelease(p, m, r, dt/2, depth+1, deepest) && advanceRelease(p, m, r, dt/2, depth+1, deepest)
+}
+
+func TestPassiveRelease(t *testing.T) {
+	c, g, p := releaseSetup(t)
+	if *releaseMedium == "air" {
+		p.air = preparePanelAir(g, &p, standardAir)
+	} else if *releaseMedium != "vacuum" {
+		t.Fatal("unknown medium")
+	}
+	stepNS := *releaseStepNS
+	const durationNS = 120000000
+	const sampleNS = 10000
+	if stepNS <= 0 || sampleNS%stepNS != 0 || durationNS%stepNS != 0 {
+		t.Fatal("step must divide the output interval and duration")
+	}
+	dt := float64(stepNS) * 1e-9
+	w := 2 * math.Pi * c.FlyHz
+	h := supportFor(c.Drive, w)
+	lib, err := torqueLibrary(c.Drive, h, g, w, calibrationPhases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := fitTransmission(c.Drive, h, w, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fit the original springs first, then remove dissipation. A unit bilateral
+	// transmission keeps the recoil mechanically coupled after motor power is cut.
+	m.intrinsicDrag = 0
+	m.support.damping = vector{}
+	switch *releaseRest {
+	case "fitted":
+	case "neutral-mean":
+		// Sensitivity check. Anchor the spring's zero-strain rest angles to
+		// the calibration means. Preserve stiffness and both leverage terms.
+		m.offset = m.quadratic
+	default:
+		t.Fatal("unknown passive rest-angle choice")
+	}
+	eq := h.rest
+	for j := range eq {
+		eq[j] += m.offset[j] - m.quadratic[j]
+	}
+	t.Logf("equilibrium stroke, deviation, pitch (degrees): %.3f %.3f %.3f", eq[0]*180/math.Pi, eq[1]*180/math.Pi, eq[2]*180/math.Pi)
+	osc := thorax{x: 1, speed: 0}
+	var initial releaseState
+	b, err := os.ReadFile("release-state.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(b, &initial); err != nil {
+		t.Fatal(err)
+	}
+	s := flexWing{q: initial.Q, omega: initial.Omega, eta: initial.Eta, velocity: initial.Velocity}
+	initialE := p.mechanicalEnergy(&m, osc, [2]flexWing{s, s}, [2]float64{1, 1})
+	r := recoil{s: s, osc: osc, energy: initialE}
+	var maxResidual float64
+	deepest := 0
+	prefix := fmt.Sprintf("release-%s-%s-%dns", *releaseRest, *releaseMedium, stepNS)
+	out, err := os.Create(prefix + ".csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	f := bufio.NewWriter(out)
+	fmt.Fprintln(f, "t_s,thorax,thorax_rad_s,stroke_rad,deviation_rad,pitch_rad,energy_J,air_work_removed_J")
+	stopReason := "duration"
+	var stopTime float64
+	for i := 0; i <= durationNS/stepNS; i++ {
+		stopTime = float64(i) * dt
+		// At 89 degrees two of the spring coordinates approach the same
+		// physical axis. Report the physical pose before continuing the chart
+		// would make the angular response depend on roundoff.
+		atLimit := math.Abs(math.Cos(r.s.q[1])) <= math.Sin(math.Pi/180)
+		if i%(sampleNS/stepNS) == 0 || atLimit {
+			maxResidual = math.Max(maxResidual, math.Abs(r.energy+r.loss-initialE)/initialE)
+			fmt.Fprintf(f, "%.9f,%.12g,%.12g,%.12g,%.12g,%.12g,%.13g,%.13g\n", float64(i)*dt, r.osc.x, r.osc.speed, r.s.q[0], r.s.q[1], r.s.q[2], r.energy, r.loss)
+		}
+		if atLimit {
+			stopReason = "hinge axes within one degree of alignment"
+			break
+		}
+		if i == durationNS/stepNS {
+			break
+		}
+		if !advanceRelease(&p, &m, &r, dt, 0, &deepest) {
+			if err := f.Flush(); err != nil {
+				t.Fatal(err)
+			}
+			t.Fatalf("Euler linkage unresolved at %.8f s, deviation %.9f deg", float64(i)*dt, r.s.q[1]*180/math.Pi)
+		}
+	}
+	if err = f.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	meta := map[string]any{"stop": stopReason, "duration_s": stopTime, "maximum_step_ns": stepNS,
+		"max_halvings": deepest, "max_energy_balance_residual": maxResidual, "initial_energy_J": initialE,
+		"equilibrium_angles_deg": []float64{eq[0] * 180 / math.Pi, eq[1] * 180 / math.Pi, eq[2] * 180 / math.Pi}}
+	b, err = json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(prefix+".json", b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if stopTime < .02 {
+		t.Fatalf("release reached its hinge chart limit after only %g s", stopTime)
+	}
+	t.Logf("initial %.8g J, integrated air work %.8g J, max relative balance residual %.4g, max subdivision %d", initialE, r.loss, maxResidual, deepest)
+	if maxResidual > 1e-3 {
+		t.Fatalf("mechanical energy balance did not close: %g", maxResidual)
+	}
+}

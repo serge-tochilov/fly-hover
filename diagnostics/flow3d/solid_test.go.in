@@ -1,0 +1,510 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"io"
+	"math"
+	"os"
+	"testing"
+)
+
+var pitchStiffnessScale = flag.Float64("pitch-stiffness-scale", 1, "total pitch stiffness relative to the calibrated hinge, with fixed motor and linkage")
+var pitchRestShiftDeg = flag.Float64("pitch-rest-shift-deg", 0, "shift both unloaded pitch spring angles after calibration, in degrees")
+var thoraxScale = flag.Float64("thorax-spring-scale", 1, "final common thoracic spring stiffness relative to calibration")
+var strokeScale = flag.Float64("stroke-spring-scale", 1, "final stroke-link spring stiffness relative to calibration")
+var rampMS = flag.Float64("spring-ramp-ms", 0, "time from release to full spring stiffness, in milliseconds")
+var wingMassScale = flag.Float64("wing-mass-scale", 1, "uniform wing areal-mass multiplier at fixed geometry and elastic stiffness")
+var driveGain = flag.Float64("muscle-gain", 1, "power-muscle activation gain for the same recorded spikes")
+var deviationScale = flag.Float64("deviation-stiffness-scale", 1, "total deviation stiffness relative to the calibrated hinge")
+var pitchBias = flag.Float64("pitch-bias-nNm", 0, "bilateral steering torque bias per wing in nN m at unit activation")
+var pitchCos = flag.Float64("pitch-cos-nNm", 0, "cosine component of the bilateral pitch torque per wing in nN m")
+var pitchSin = flag.Float64("pitch-sin-nNm", 0, "sine component of the bilateral pitch torque per wing in nN m")
+var mirrorLink = flag.Bool("mirror-link", false, "give both halfstrokes the same transmission under fore-aft reflection")
+var flipStiffness = flag.Float64("flip-stiffness-nNm", 0, "spike-gated feathering stiffness in nN m/rad")
+var flipAngle = flag.Float64("flip-angle-deg", 45, "torsional set-point amplitude in degrees")
+
+// With a horizontal stroke plane this reflection reverses sweep and feathering
+// and preserves elevation. The cam travel and its derivative must transform
+// together so loads back-drive the common thorax on both halves.
+func mirrorTransmission(m *transmission, table [][13]vector) {
+	for _, axis := range []int{0, 2} {
+		m.support.rest[axis], m.offset[axis], m.quadratic[axis], m.viscousQuadratic[axis] = 0, 0, 0, 0
+	}
+	m.linear[1], m.viscousLinear[1] = 0, 0
+	parity := vector{-1, 1, -1}
+	for i := 0; i < len(table)/2; i++ {
+		other := i + len(table)/2
+		for ch := 1; ch < len(table[i]); ch++ {
+			for axis, sign := range parity {
+				v := .5 * (table[i][ch][axis] + sign*table[other][ch][axis])
+				table[i][ch][axis], table[other][ch][axis] = v, sign*v
+			}
+		}
+	}
+}
+
+func TestCFDMirroredLinkage(t *testing.T) {
+	m := transmission{
+		support: rootSupport{rest: vector{.1, .2, .3}, stiffness: vector{2, 3, 5}, damping: vector{.2, .3, .5}},
+		offset:  vector{.2, .3, .4}, linear: vector{2, .2, -.3}, quadratic: vector{.4, .3, .5},
+		viscousLinear: vector{.4, .2, .5}, viscousQuadratic: vector{.1, -.2, .3},
+	}
+	table := make([][13]vector, 12)
+	for i := range table {
+		table[i][1] = vector{float64(i), float64(i * i), float64(i + 3)}
+	}
+	mirrorTransmission(&m, table)
+	s, reflected := thorax{x: .4, speed: 1.2}, thorax{x: -.4, speed: -1.2}
+	a := m.link(s, vector{.3, .7, -.2}, 1.)
+	b := m.link(reflected, vector{-.3, .7, .2}, 1.)
+	for j, sign := range (vector{-1, 1, -1}) {
+		if a.spring[j] != sign*b.spring[j] || a.springArm[j] != -sign*b.springArm[j] ||
+			a.speedArm[j] != -sign*b.speedArm[j] || table[1][1][j] != sign*table[7][1][j] {
+			t.Fatal("reflection changed the spring, its lever arm, or muscle lookup", j)
+		}
+	}
+	if m.reaction(a, s, vector{1, 2, 3}) != -m.reaction(b, reflected, vector{-1, 2, -3}) {
+		t.Fatal("unequal load returned to the thorax")
+	}
+	coeff := vector{0, 1, .4}
+	if phasePitchTorque(coeff, s, 3, .8) != -phasePitchTorque(coeff, reflected, 3, .8) ||
+		phasePitchTorque(coeff, s, 3, 0) != 0 {
+		t.Fatal("phase steering broke reflection or supplied torque without spikes")
+	}
+	motor := recordedMotor{flipK: 2e-9, flipAngle: .8, flipDamping: 4e-13}
+	q, rate := vector{.2, 0, -.15}, vector{-.8, 0, .1}
+	left := motor.flipTorque(q, rate, 2, 1)
+	if left <= 0 || left != -motor.flipTorque(vector{-.2, 0, .15}, vector{.8, 0, -.1}, 2, 1) ||
+		motor.flipTorque(q, rate, 2, 0) != 0 {
+		t.Fatal("feathering torque failed the direction, reflection, or silence check")
+	}
+}
+
+// At fixed stiffness, uniform mass scaling preserves the physical modal shapes.
+// Re-normalize them and the initial modal coordinates together so release does
+// not introduce an artificial jump in wall displacement or velocity.
+func scaleWingMass(p *modeSpec, initial *releaseState, scale float64) {
+	root := math.Sqrt(scale)
+	for i := range p.I {
+		for j := range p.I[i] {
+			p.I[i][j] *= scale
+		}
+	}
+	for j := range p.W {
+		p.W[j] /= root
+		p.SX[j] *= root
+		p.SY[j] *= root
+		initial.Eta[j] *= root
+		initial.Velocity[j] *= root
+	}
+	for _, shapes := range [][][]float64{p.Nodes, p.Mid} {
+		for _, row := range shapes {
+			for j := range row {
+				row[j] /= root
+			}
+		}
+	}
+}
+
+func TestCFDUniformWingMass(t *testing.T) {
+	_, _, p := releaseSetup(t)
+	initial := releaseState{Eta: modalArray{9e-11}, Velocity: modalArray{-7e-8}}
+	var m transmission
+	m.support.stiffness = vector{1, 1, 1}
+	displacement := func() wallState {
+		return wall(&p, recoil{s: flexWing{eta: initial.Eta, velocity: initial.Velocity}})
+	}
+	energy := func(moving bool) float64 {
+		s := flexWing{eta: initial.Eta}
+		if moving {
+			s.velocity = initial.Velocity
+			s.omega = vector{175, -80, 210}
+		}
+		return p.mechanicalEnergy(&m, thorax{}, [2]flexWing{s, s}, [2]float64{1, 1})
+	}
+	before := displacement()
+	potential, total := energy(false), energy(true)
+	scaleWingMass(&p, &initial, .5)
+	after := displacement()
+	for i := range before.Height {
+		if math.Abs(before.Height[i]-after.Height[i]) > 1e-16 || math.Abs(before.Speed[i]-after.Speed[i]) > 1e-14 {
+			t.Fatal("mass change moved the prepared wing")
+		}
+	}
+	if math.Abs(energy(false)-potential) > 1e-20 || math.Abs(energy(true)-.5*(total+potential)) > 1e-20 {
+		t.Fatal("halving wing mass must halve kinetic energy and preserve elastic energy")
+	}
+}
+
+type springRamp struct {
+	thoraxScale, strokeScale, duration float64
+}
+
+func (r springRamp) fraction(t float64) float64 {
+	if t >= r.duration {
+		return 1
+	}
+	u := t / r.duration
+	return u * u * (3 - 2*u)
+}
+
+func (r springRamp) at(base transmission, fraction float64) transmission {
+	base.stiffness *= 1 + fraction*(r.thoraxScale-1)
+	base.support.stiffness[0] *= 1 + fraction*(r.strokeScale-1)
+	return base
+}
+
+// Stored energy changes when a loaded spring is stiffened. Evaluate this
+// separately from muscle work at the two ends of each integration interval.
+func (r springRamp) work(base *transmission, state recoil, delta float64) float64 {
+	if delta == 0 {
+		return 0
+	}
+	torque := base.link(state.osc, state.s.q, 1).spring[0]
+	bothStrokeSprings := torque * torque / base.support.stiffness[0]
+	thoraxSpring := .5 * base.stiffness * state.osc.x * state.osc.x
+	return delta * ((r.thoraxScale-1)*thoraxSpring + (r.strokeScale-1)*bothStrokeSprings)
+}
+
+func TestCFDSpringRampWork(t *testing.T) {
+	base := transmission{stiffness: 7e-8, support: rootSupport{stiffness: vector{5e-9, 4e-9, 3e-10}},
+		linear: vector{1.4, -.1, .3}, quadratic: vector{.15, .08, .21}}
+	r := recoil{osc: thorax{x: -.63}, s: flexWing{q: vector{.74, .12, -.42}}}
+	ramp := springRamp{1.4, 1.25, .005}
+	var sheet modeSpec
+	stored := func(fraction float64) float64 {
+		m := ramp.at(base, fraction)
+		return sheet.mechanicalEnergy(&m, r.osc, [2]flexWing{r.s, r.s}, [2]float64{1, 1})
+	}
+	for _, interval := range [][2]float64{{0, .001}, {.002, .005}, {.005, .007}} {
+		a, b := ramp.fraction(interval[0]), ramp.fraction(interval[1])
+		if math.Abs(ramp.work(&base, r, b-a)-(stored(b)-stored(a))) > 1e-22 {
+			t.Fatal("stiffness adjustment must account for energy in the thorax and both stroke linkages")
+		}
+	}
+	if ramp.fraction(0) != 0 || ramp.fraction(.0025) != .5 || ramp.fraction(.007) != 1 {
+		t.Fatal("unexpected ramp timing")
+	}
+}
+
+type flowCommand struct {
+	Action                 string
+	Dt                     float64
+	Moment                 vector
+	Force                  []float64
+	DriveGain, FlipBiasDeg float64
+}
+
+type wallState struct {
+	Q, Omega                                                       vector
+	Height, Speed                                                  []float64
+	Thorax, Energy, Removed                                        float64
+	ThoraxSpeed, PowerWork, SteeringWork, InternalLoss, Activation float64
+	SpringWork                                                     float64
+	Motor                                                          *motorMetadata `json:",omitempty"`
+}
+
+type motorMetadata struct {
+	StartTick           int       `json:"start_tick"`
+	TickS               float64   `json:"tick_s"`
+	PauseMS             []float64 `json:"pause_ms"`
+	PitchStiffnessScale float64   `json:"pitch_stiffness_scale"`
+	PitchStiffnessNmRad float64   `json:"pitch_stiffness_Nm_per_rad"`
+	PitchRestShiftDeg   float64   `json:"pitch_rest_shift_deg"`
+	PitchRestDeg        float64   `json:"pitch_rest_deg"`
+	ThoraxScale         float64   `json:"thorax_spring_scale"`
+	StrokeScale         float64   `json:"stroke_spring_scale"`
+	SpringRampMS        float64   `json:"spring_ramp_ms"`
+	BaseThoraxK         float64   `json:"base_thorax_K_Nm_per_rad"`
+	BaseStrokeK         float64   `json:"base_stroke_K_Nm_per_rad"`
+	DriveGain           float64   `json:"muscle_gain"`
+	DeviationScale      float64   `json:"deviation_stiffness_scale"`
+	PhasePitchNNm       vector    `json:"phase_pitch_nNm"`
+	MirroredLink        bool      `json:"mirrored_transmission"`
+	FlipStiffnessNNm    float64   `json:"flip_stiffness_nNm_per_rad,omitempty"`
+	FlipAngleDeg        float64   `json:"flip_angle_deg,omitempty"`
+}
+
+func wall(p *modeSpec, r recoil) wallState {
+	w := wallState{Q: r.s.q, Omega: r.s.omega, Thorax: r.osc.x, Energy: r.energy, Removed: r.loss,
+		ThoraxSpeed: r.osc.speed, PowerWork: r.powerWork, SteeringWork: r.steeringWork, InternalLoss: r.internalLoss, SpringWork: r.springWork,
+		Height: make([]float64, len(p.Nodes)), Speed: make([]float64, len(p.Nodes))}
+	if r.motor != nil {
+		w.Activation = r.motor.at(math.Min(r.time+1e-12, float64(len(r.motor.samples))*neuralDT-1e-12)).power
+	}
+	for i, row := range p.Nodes {
+		for j, v := range row {
+			w.Height[i] += v * r.s.eta[j]
+			w.Speed[i] += v * r.s.velocity[j]
+		}
+	}
+	return w
+}
+
+// The previous periodic membrane solution supplies the pre-release geometry.
+// The three hinge waveforms and all their harmonics are imposed only during preparation.
+func TestCFDPrepare(t *testing.T) {
+	c, g, p := releaseSetup(t)
+	var initial releaseState
+	data, err := os.ReadFile("release-state.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &initial); err != nil {
+		t.Fatal(err)
+	}
+	p.air = preparePanelAir(g, &p, standardAir)
+	r := recoil{s: flexWing{eta: initial.Eta, velocity: initial.Velocity}}
+	w := 2 * math.Pi * c.FlyHz
+	const samples = 400
+	const substeps = 20
+	dt := 1 / (c.FlyHz * samples * substeps)
+	var a modalArray
+	out, err := os.Create("preparation.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	enc := json.NewEncoder(out)
+	for i := 0; i <= samples; i++ {
+		if err = enc.Encode(wall(&p, r)); err != nil {
+			t.Fatal(err)
+		}
+		if i == samples {
+			break
+		}
+		for k := 0; k < substeps; k++ {
+			phase := 2 * math.Pi * (float64(i*substeps+k) + .5) / (samples * substeps)
+			p.heldStep(&r.s, referenceMotion(c.Drive.Neutral, w, phase), dt, 0, &a)
+		}
+	}
+}
+
+// A fluid projection can retry the same physical interval many times. A
+// lookup of spike-derived activation must therefore be independent of trial
+// order, and an actuator intervention must leave the neural filters running.
+func TestCFDRecordedMuscles(t *testing.T) {
+	cells := fixture(t).Drive.Cells
+	r, err := prepareRecordedMotor(cells, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := *r
+	s.muteStart, s.muteEnd = .030, .035
+	for _, seconds := range []float64{.034, .041, .030, .033, .025, .035, .034} {
+		normal, treated := r.at(seconds), s.at(seconds)
+		if !(normal.power > 0) {
+			t.Fatal("lost conditioned U1 power")
+		}
+		if seconds >= s.muteStart && seconds < s.muteEnd {
+			if treated != (drive{}) {
+				t.Fatal("power or steering leaked through the interruption")
+			}
+		} else if treated != normal {
+			t.Fatal("intervention changed the subsequent neural history")
+		}
+	}
+	// Remove future events without changing the conditioning interval. Both
+	// spike classes first affect the muscle two native ticks after admission.
+	stripped := append([]cell(nil), cells...)
+	firstOmitted := 30000
+	for i, c := range stripped {
+		for k, tick := range c.Ticks {
+			if tick >= motorStartTick+25 {
+				stripped[i].Ticks = c.Ticks[:k]
+				firstOmitted = min(firstOmitted, tick)
+				break
+			}
+		}
+	}
+	other, err := prepareRecordedMotor(stripped, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstChange := firstOmitted + 2 - motorStartTick
+	for j := 0; j < firstChange; j++ {
+		if r.samples[j] != other.samples[j] {
+			t.Fatal("future spike changed an earlier input", j)
+		}
+	}
+	if firstChange >= len(r.samples) || r.samples[firstChange] == other.samples[firstChange] {
+		t.Fatal("omitted spike had no effect at its causal admission")
+	}
+}
+
+// Trial calls all start from the last accepted mechanical state. They never
+// accumulate extra physical time during fluid/structure interface iterations.
+func TestCFDServer(t *testing.T) {
+	c, g, p := releaseSetup(t)
+	w := 2 * math.Pi * c.FlyHz
+	h := supportFor(c.Drive, w)
+	lib, err := torqueLibrary(c.Drive, h, g, w, calibrationPhases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := fitTransmission(c.Drive, h, w, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !(*pitchStiffnessScale >= 1) || math.IsInf(*pitchStiffnessScale, 0) {
+		t.Fatal("pitch stiffness scale must be finite and at least one")
+	}
+	p.passivePitchK = (*pitchStiffnessScale - 1) * h.stiffness[2]
+	if !(*deviationScale >= 1 && *driveGain > 0) || math.IsInf(*deviationScale+*driveGain, 0) {
+		t.Fatal("invalid deviation stiffness or power-muscle gain")
+	}
+	p.passiveDeviationK = (*deviationScale - 1) * h.stiffness[1]
+	pitchTorques := vector{*pitchBias, *pitchCos, *pitchSin}
+	for _, torque := range pitchTorques {
+		if math.IsNaN(torque) || math.IsInf(torque, 0) {
+			t.Fatal("invalid pitch torque")
+		}
+	}
+	if math.IsNaN(*pitchRestShiftDeg) || math.IsInf(*pitchRestShiftDeg, 0) {
+		t.Fatal("pitch rest-angle shift must be finite")
+	}
+	m.support.rest[2] += *pitchRestShiftDeg * math.Pi / 180
+	if *mirrorLink {
+		if *pitchRestShiftDeg != 0 || len(lib)%2 != 0 {
+			t.Fatal("mirror calibration requires zero pitch-rest shift and an even phase table")
+		}
+		mirrorTransmission(&m, lib)
+	}
+	switch os.Getenv("FLOW_LINKAGE") {
+	case "", "lossless":
+		m.intrinsicDrag = 0
+		m.support.damping = vector{}
+	case "fitted":
+		// Retain the calibrated thoracic and hinge dashpots.
+	default:
+		t.Fatal("unknown linkage damping")
+	}
+	var initial releaseState
+	b, err := os.ReadFile("release-state.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(b, &initial); err != nil {
+		t.Fatal(err)
+	}
+	if !(*wingMassScale > 0) || math.IsInf(*wingMassScale, 0) {
+		t.Fatal("wing mass scale must be positive and finite")
+	}
+	if *wingMassScale != 1 {
+		scaleWingMass(&p, &initial, *wingMassScale)
+	}
+	if os.Getenv("FLOW_SOLID") == "rigid" {
+		p.W = nil
+		initial.Eta, initial.Velocity = modalArray{}, modalArray{}
+		for i := range p.Nodes {
+			p.Nodes[i] = nil
+		}
+	}
+	r := recoil{s: flexWing{q: initial.Q, omega: initial.Omega, eta: initial.Eta, velocity: initial.Velocity}, osc: thorax{x: 1}}
+	switch os.Getenv("FLOW_MOTOR") {
+	case "", "off":
+	case "u1", "u1gap":
+		r.motor, err = prepareRecordedMotor(c.Drive.Cells, lib)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.motor.driveGain = *driveGain
+		r.motor.pitchTorqueNNm = pitchTorques
+		if !(*flipStiffness >= 0 && *flipAngle > 0 && *flipAngle < 90) || math.IsInf(*flipStiffness, 0) {
+			t.Fatal("invalid feathering stiffness or pitch amplitude")
+		}
+		r.motor.flipK = 1e-9 * *flipStiffness
+		r.motor.flipAngle = math.Pi / 180 * *flipAngle
+		r.motor.flipDamping = 1.2 * math.Sqrt(r.motor.flipK*p.I[1][1])
+		if os.Getenv("FLOW_MOTOR") == "u1gap" {
+			r.motor.muteStart, r.motor.muteEnd = .030, .035
+		}
+	default:
+		t.Fatal("unknown motor condition")
+	}
+	if !(*thoraxScale > 0 && *strokeScale > 0 && *rampMS >= 0) || math.IsInf(*thoraxScale+*strokeScale+*rampMS, 0) {
+		t.Fatal("spring scales must be positive and finite, and ramp duration finite and nonnegative")
+	}
+	ramp := springRamp{*thoraxScale, *strokeScale, *rampMS * .001}
+	initialModel := ramp.at(m, ramp.fraction(0))
+	r.energy = p.mechanicalEnergy(&initialModel, r.osc, [2]flexWing{r.s, r.s}, [2]float64{1, 1})
+	if os.Getenv("FLOW_BILATERAL") == "1" {
+		runBilateralServer(t, &p, &m, ramp, r)
+		return
+	}
+	trial := r
+	enc, dec := json.NewEncoder(os.Stdout), json.NewDecoder(os.Stdin)
+	for {
+		var cmd flowCommand
+		if err = dec.Decode(&cmd); err == io.EOF {
+			return
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		switch cmd.Action {
+		case "state":
+			trial = r
+		case "accept":
+			r = trial
+		case "trim":
+			if r.motor == nil || r.motor.flipK <= 0 || !(cmd.DriveGain >= .5 && cmd.DriveGain <= 2.4 && math.Abs(cmd.FlipBiasDeg) <= 30) {
+				t.Fatal("invalid hover trim")
+			}
+			r.motor.driveGain = cmd.DriveGain
+			r.motor.flipBias = cmd.FlipBiasDeg * math.Pi / 180
+			trial = r
+		case "try":
+			if len(cmd.Force) != len(p.Nodes) || !(cmd.Dt > 0 && cmd.Dt <= 1e-4) {
+				t.Fatal("incorrect CFD force or time step")
+			}
+			load := panelLoad{moment: cmd.Moment}
+			for i, row := range p.Nodes {
+				for j, x := range row {
+					load.elastic[j] += x * cmd.Force[i]
+				}
+			}
+			p.external = &load
+			trial = r
+			start := ramp.fraction(r.time)
+			middle := ramp.fraction(r.time + cmd.Dt/2)
+			end := ramp.fraction(r.time + cmd.Dt)
+			stepModel := ramp.at(m, middle)
+			firstWork := ramp.work(&m, trial, middle-start)
+			trial.energy += firstWork
+			count := int(math.Ceil(cmd.Dt / .5e-6))
+			dt := cmd.Dt / float64(count)
+			deepest := 0
+			for i := 0; i < count; i++ {
+				if !advanceRelease(&p, &stepModel, &trial, dt, 0, &deepest) {
+					t.Fatal("structural midpoint failed")
+				}
+			}
+			lastWork := ramp.work(&m, trial, end-middle)
+			trial.energy += lastWork
+			trial.springWork += firstWork + lastWork
+		default:
+			t.Fatal("unknown CFD instruction")
+		}
+		out := wall(&p, trial)
+		if trial.motor != nil && cmd.Action == "state" {
+			pause := []float64{}
+			if trial.motor.muteEnd > trial.motor.muteStart {
+				pause = []float64{1000 * trial.motor.muteStart, 1000 * trial.motor.muteEnd}
+			}
+			out.Motor = &motorMetadata{StartTick: motorStartTick, TickS: neuralDT, PauseMS: pause,
+				PitchStiffnessScale: *pitchStiffnessScale, PitchStiffnessNmRad: h.stiffness[2] + p.passivePitchK,
+				ThoraxScale: *thoraxScale, StrokeScale: *strokeScale, SpringRampMS: *rampMS,
+				BaseThoraxK: m.stiffness, BaseStrokeK: h.stiffness[0],
+				PitchRestShiftDeg: *pitchRestShiftDeg, PitchRestDeg: m.support.rest[2] * 180 / math.Pi,
+				DriveGain: *driveGain, DeviationScale: *deviationScale, PhasePitchNNm: pitchTorques, MirroredLink: *mirrorLink,
+				FlipStiffnessNNm: *flipStiffness}
+			if *flipStiffness > 0 {
+				out.Motor.FlipAngleDeg = *flipAngle
+			}
+		}
+		if err = enc.Encode(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

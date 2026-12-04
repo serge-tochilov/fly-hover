@@ -1,0 +1,487 @@
+{
+  "recorded": {
+    "recorded_poses": 421,
+    "sampled_poses": 421,
+    "substeps": 1,
+    "dynamics_clock": false,
+    "sweep_scale": 1.0,
+    "trim_knots": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "root_bow_um": 0.0,
+    "planform": {
+      "area_mm2": 2.4276755640278775,
+      "area_fraction": 1.0,
+      "span_squared_area_fraction": 1.0
+    },
+    "poses_with_contact": {
+      "abdomen": 77,
+      "forelegs": 18,
+      "head": 0,
+      "hindlegs": 9,
+      "middle_legs": 74,
+      "thorax": 205
+    },
+    "any_contact_poses": 234
+  },
+  "reduced_sweep": {
+    "recorded_poses": 421,
+    "sampled_poses": 421,
+    "substeps": 1,
+    "dynamics_clock": false,
+    "sweep_scale": 0.85,
+    "trim_knots": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "root_bow_um": 0.0,
+    "planform": {
+      "area_mm2": 2.4276755640278775,
+      "area_fraction": 1.0,
+      "span_squared_area_fraction": 1.0
+    },
+    "poses_with_contact": {
+      "abdomen": 73,
+      "forelegs": 0,
+      "head": 0,
+      "hindlegs": 4,
+      "middle_legs": 81,
+      "thorax": 168
+    },
+    "any_contact_poses": 222
+  },
+  "aft_trim": {
+    "recorded_poses": 421,
+    "sampled_poses": 421,
+    "substeps": 1,
+    "dynamics_clock": false,
+    "sweep_scale": 1.0,
+    "trim_knots": [
+      [
+        0,
+        0,
+        0.5
+      ],
+      [
+        0.25,
+        0,
+        0.5
+      ],
+      [
+        0.5,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "root_bow_um": 0.0,
+    "planform": {
+      "area_mm2": 2.110012970455715,
+      "area_fraction": 0.8691494867439731,
+      "span_squared_area_fraction": 0.9724032501032696
+    },
+    "poses_with_contact": {
+      "abdomen": 36,
+      "forelegs": 0,
+      "head": 0,
+      "hindlegs": 0,
+      "middle_legs": 0,
+      "thorax": 140
+    },
+    "any_contact_poses": 168
+  },
+  "aft_trim_and_reduced_sweep": {
+    "recorded_poses": 421,
+    "sampled_poses": 421,
+    "substeps": 1,
+    "dynamics_clock": false,
+    "sweep_scale": 0.85,
+    "trim_knots": [
+      [
+        0,
+        0,
+        0.5
+      ],
+      [
+        0.25,
+        0,
+        0.5
+      ],
+      [
+        0.5,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "root_bow_um": 0.0,
+    "planform": {
+      "area_mm2": 2.110012970455715,
+      "area_fraction": 0.8691494867439731,
+      "span_squared_area_fraction": 0.9724032501032696
+    },
+    "poses_with_contact": {
+      "abdomen": 2,
+      "forelegs": 0,
+      "head": 0,
+      "hindlegs": 0,
+      "middle_legs": 0,
+      "thorax": 97
+    },
+    "any_contact_poses": 99
+  },
+  "root_bow_only": {
+    "recorded_poses": 421,
+    "sampled_poses": 421,
+    "substeps": 1,
+    "dynamics_clock": false,
+    "sweep_scale": 1.0,
+    "trim_knots": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "root_bow_um": 40,
+    "planform": {
+      "area_mm2": 2.4276755640278775,
+      "area_fraction": 1.0,
+      "span_squared_area_fraction": 1.0
+    },
+    "poses_with_contact": {
+      "abdomen": 75,
+      "forelegs": 18,
+      "head": 0,
+      "hindlegs": 9,
+      "middle_legs": 76,
+      "thorax": 143
+    },
+    "any_contact_poses": 195
+  },
+  "root_taper_only": {
+    "recorded_poses": 421,
+    "sampled_poses": 421,
+    "substeps": 1,
+    "dynamics_clock": false,
+    "sweep_scale": 1.0,
+    "trim_knots": [
+      [
+        0.0,
+        0.99,
+        0.88
+      ],
+      [
+        0.1,
+        0.99,
+        0.88
+      ],
+      [
+        0.15,
+        0.69,
+        0.88
+      ],
+      [
+        0.2,
+        0.05,
+        0.77
+      ],
+      [
+        0.25,
+        0.0,
+        0.72
+      ],
+      [
+        0.3,
+        0.0,
+        0.71
+      ],
+      [
+        0.35,
+        0.0,
+        0.64
+      ],
+      [
+        0.4,
+        0.0,
+        0.48
+      ],
+      [
+        0.45,
+        0.0,
+        0.34
+      ],
+      [
+        0.5,
+        0.0,
+        0.0
+      ],
+      [
+        1.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "root_bow_um": 0.0,
+    "planform": {
+      "area_mm2": 1.7857085070044798,
+      "area_fraction": 0.7355630766582837,
+      "span_squared_area_fraction": 0.9418715472261072
+    },
+    "poses_with_contact": {
+      "abdomen": 0,
+      "forelegs": 0,
+      "head": 0,
+      "hindlegs": 0,
+      "middle_legs": 0,
+      "thorax": 0
+    },
+    "any_contact_poses": 0,
+    "minimum_surface_gap_um": {
+      "abdomen": 83.52881620720241,
+      "forelegs": 49.53083679618598,
+      "head": 41.2701215667693,
+      "hindlegs": 377.95536684506027,
+      "middle_legs": 167.53957336686008,
+      "thorax": 3.4615699047348842
+    }
+  },
+  "root_taper_and_bow": {
+    "recorded_poses": 421,
+    "sampled_poses": 421,
+    "substeps": 1,
+    "dynamics_clock": false,
+    "sweep_scale": 1.0,
+    "trim_knots": [
+      [
+        0.0,
+        0.99,
+        0.88
+      ],
+      [
+        0.1,
+        0.99,
+        0.88
+      ],
+      [
+        0.15,
+        0.69,
+        0.88
+      ],
+      [
+        0.2,
+        0.05,
+        0.77
+      ],
+      [
+        0.25,
+        0.0,
+        0.72
+      ],
+      [
+        0.3,
+        0.0,
+        0.71
+      ],
+      [
+        0.35,
+        0.0,
+        0.64
+      ],
+      [
+        0.4,
+        0.0,
+        0.48
+      ],
+      [
+        0.45,
+        0.0,
+        0.34
+      ],
+      [
+        0.5,
+        0.0,
+        0.0
+      ],
+      [
+        1.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "root_bow_um": 40,
+    "planform": {
+      "area_mm2": 1.7857085070044798,
+      "area_fraction": 0.7355630766582837,
+      "span_squared_area_fraction": 0.9418715472261072
+    },
+    "poses_with_contact": {
+      "abdomen": 0,
+      "forelegs": 0,
+      "head": 0,
+      "hindlegs": 0,
+      "middle_legs": 0,
+      "thorax": 0
+    },
+    "any_contact_poses": 0,
+    "minimum_surface_gap_um": {
+      "abdomen": 83.52881620720241,
+      "forelegs": 53.68674852261509,
+      "head": 41.41952679033245,
+      "hindlegs": 377.95536684506027,
+      "middle_legs": 161.09882421976369,
+      "thorax": 11.550479159945034
+    }
+  },
+  "recorded_dynamics_clock": {
+    "recorded_poses": 421,
+    "sampled_poses": 1681,
+    "substeps": 1,
+    "dynamics_clock": true,
+    "sweep_scale": 1.0,
+    "trim_knots": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "root_bow_um": 0.0,
+    "planform": {
+      "area_mm2": 2.4276755640278775,
+      "area_fraction": 1.0,
+      "span_squared_area_fraction": 1.0
+    },
+    "poses_with_contact": {
+      "abdomen": 319,
+      "forelegs": 73,
+      "head": 0,
+      "hindlegs": 45,
+      "middle_legs": 307,
+      "thorax": 821
+    },
+    "any_contact_poses": 946
+  },
+  "root_taper_and_bow_dynamics_clock": {
+    "recorded_poses": 421,
+    "sampled_poses": 1681,
+    "substeps": 1,
+    "dynamics_clock": true,
+    "sweep_scale": 1.0,
+    "trim_knots": [
+      [
+        0.0,
+        0.99,
+        0.88
+      ],
+      [
+        0.1,
+        0.99,
+        0.88
+      ],
+      [
+        0.15,
+        0.69,
+        0.88
+      ],
+      [
+        0.2,
+        0.05,
+        0.77
+      ],
+      [
+        0.25,
+        0.0,
+        0.72
+      ],
+      [
+        0.3,
+        0.0,
+        0.71
+      ],
+      [
+        0.35,
+        0.0,
+        0.64
+      ],
+      [
+        0.4,
+        0.0,
+        0.48
+      ],
+      [
+        0.45,
+        0.0,
+        0.34
+      ],
+      [
+        0.5,
+        0.0,
+        0.0
+      ],
+      [
+        1.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "root_bow_um": 40,
+    "planform": {
+      "area_mm2": 1.7857085070044798,
+      "area_fraction": 0.7355630766582837,
+      "span_squared_area_fraction": 0.9418715472261072
+    },
+    "poses_with_contact": {
+      "abdomen": 0,
+      "forelegs": 0,
+      "head": 0,
+      "hindlegs": 0,
+      "middle_legs": 0,
+      "thorax": 0
+    },
+    "any_contact_poses": 0,
+    "minimum_surface_gap_um": {
+      "abdomen": 80.99032094781504,
+      "forelegs": 50.36753502305502,
+      "head": 37.868904226223094,
+      "hindlegs": 377.95536684506027,
+      "middle_legs": 160.47667281653966,
+      "thorax": 11.550479159945034
+    }
+  }
+}

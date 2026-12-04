@@ -1,0 +1,120 @@
+package main
+
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"testing"
+)
+
+// Thorax, both hinge linkages, and both wings, including the kinetic cross terms
+// between root rotation and local surface velocity. All energies are in joules.
+func (p *modeSpec) mechanicalEnergy(m *transmission, osc thorax, wings [2]flexWing, gain [2]float64) float64 {
+	energy := .5 * (m.inertia*osc.speed*osc.speed + m.stiffness*osc.x*osc.x)
+	for side, s := range wings {
+		link := m.link(osc, s.q, gain[side])
+		pitchOffset := s.q[2] - m.support.rest[2]
+		energy += .5 * p.passivePitchK * pitchOffset * pitchOffset
+		devOffset := s.q[1] - m.support.rest[1]
+		energy += .5 * p.passiveDeviationK * devOffset * devOffset
+		energy += .5 * dot(s.omega, product(p.I, s.omega))
+		for j, w := range p.W {
+			x, y := p.SX[j], p.SY[j]
+			a, v := s.eta[j], s.velocity[j]
+			energy += .5*(v*v+w*w*a*a) + v*(y*s.omega[0]-x*s.omega[1])
+			energy += .5*a*a*(s.omega[0]*s.omega[0]+s.omega[1]*s.omega[1]) - a*s.omega[2]*(x*s.omega[0]+y*s.omega[1])
+		}
+		for j, torque := range link.spring {
+			energy += .5 * torque * torque / m.support.stiffness[j]
+		}
+	}
+	return energy
+}
+
+func TestVacuumPowerBalance(t *testing.T) {
+	t.Run("fitted hinge", func(t *testing.T) { checkVacuumPowerBalance(t, 0, 0, 0) })
+	t.Run("stiffer passive pitch", func(t *testing.T) { checkVacuumPowerBalance(t, 2, 0, 0) })
+	t.Run("stiffer shifted pitch", func(t *testing.T) { checkVacuumPowerBalance(t, 2, -20, 0) })
+	t.Run("stiffer deviation and pitch", func(t *testing.T) { checkVacuumPowerBalance(t, 2, 0, 5) })
+}
+
+func checkVacuumPowerBalance(t *testing.T, addedPitchFraction, restShiftDeg, addedDeviationFraction float64) {
+	t.Helper()
+	b, err := os.ReadFile("modes-base-16.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p modeSpec
+	if err = json.Unmarshal(b, &p); err != nil {
+		t.Fatal(err)
+	}
+	c := fixture(t)
+	freq := 2 * math.Pi * c.FlyHz
+	h := supportFor(c.Drive, freq)
+	p.passivePitchK = addedPitchFraction * h.stiffness[2]
+	p.passiveDeviationK = addedDeviationFraction * h.stiffness[1]
+	g, err := buildWing(c.Geometry, spanCells, chordCells)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, err := torqueLibrary(c.Drive, h, g, freq, calibrationPhases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := fitTransmission(c.Drive, h, freq, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.support.rest[2] += restShiftDeg * math.Pi / 180
+	osc := thorax{x: .27, speed: -870}
+	power := .85
+	const zeta = .05
+	var s [2]flexWing
+	for i := range s {
+		f := 1 + .15*float64(i)
+		s[i].q = vector{.3 * f, -.21 / f, .87 * f}
+		s[i].omega = vector{-1270 * f, 344 / f, 801 * f}
+		for j, w := range p.W {
+			s[i].velocity[j] = 1e-7 * math.Cos(float64(j))
+			s[i].eta[j] = 1e-7 / w * math.Sin(.5+float64(j))
+		}
+	}
+	gain := [2]float64{1.03, .97}
+	steer := [2]vector{{1e-10, 2e-11, -3e-11}, {-2e-10, 2e-10, 1e-10}}
+	gainMotor := math.Max(0, power*(m.driveLoss+m.amplitudeGain)-m.amplitudeGain*(osc.x*osc.x+math.Pow(osc.speed/m.omega, 2)))
+	want := (gainMotor - m.intrinsicDrag) * osc.speed * osc.speed
+	var a [2]wingAccel
+	var torque float64
+	for i := range s {
+		var r float64
+		a[i], r = p.midpoint(s[i], wingAccel{}, osc, &m, steer[i], gain[i], 0, zeta)
+		torque += r
+		link := m.link(osc, s[i].q, gain[i])
+		want += dot(steer[i], a[i].angleRate)
+		for j, v := range a[i].angleRate {
+			want -= h.damping[j] * math.Pow(link.speedArm[j]*osc.speed-v, 2)
+		}
+		for j, v := range s[i].velocity[:len(p.W)] {
+			want -= 2 * zeta * p.W[j] * v * v
+		}
+	}
+	thoraxAcc := m.acceleration(osc, power, torque)
+	const eps = 1e-10
+	advance := func(step float64) float64 {
+		sw := s
+		for i := range sw {
+			sw[i].q = addv(s[i].q, a[i].angleRate, step)
+			sw[i].omega = addv(s[i].omega, a[i].alpha, step)
+			for j := range p.W {
+				sw[i].eta[j] += step * s[i].velocity[j]
+				sw[i].velocity[j] += step * a[i].elastic[j]
+			}
+		}
+		return p.mechanicalEnergy(&m, thorax{x: osc.x + step*osc.speed, speed: osc.speed + step*thoraxAcc}, sw, gain)
+	}
+	got := (advance(eps) - advance(-eps)) / (2 * eps)
+	t.Logf("energy derivative %.8g W; external work minus losses %.8g W", got, want)
+	if math.Abs(got-want) > 1e-6*math.Abs(want) {
+		t.Fatal("power balance failed")
+	}
+}

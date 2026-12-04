@@ -1,0 +1,228 @@
+{
+  "shift_mm": 0.1452211658972331,
+  "last_three_held_beats": [
+    {
+      "start_ms_after_release": -15.012828484122876,
+      "end_ms_after_release": -10.028155370370023,
+      "pitch_moment_nNm": 0.21204838732293796,
+      "dorsal_force_uN": 8.641294749782793,
+      "momentum_derived_mean_pitch_moment_nNm": null,
+      "mean_body_pitch_rate_deg_s": 0.0,
+      "side_view_nose_rotation_deg": 0.0,
+      "remaining_forward_shift_mm": 0.024538960128430758
+    },
+    {
+      "start_ms_after_release": -10.028155370370023,
+      "end_ms_after_release": -5.016782396395855,
+      "pitch_moment_nNm": -0.00402641602479797,
+      "dorsal_force_uN": 7.8175044549572394,
+      "momentum_derived_mean_pitch_moment_nNm": null,
+      "mean_body_pitch_rate_deg_s": 0.0,
+      "side_view_nose_rotation_deg": 0.0,
+      "remaining_forward_shift_mm": -0.0005150513246263309
+    },
+    {
+      "start_ms_after_release": -5.016782396395855,
+      "end_ms_after_release": 0.0,
+      "pitch_moment_nNm": 0.003979301216030095,
+      "dorsal_force_uN": 7.47062458408014,
+      "momentum_derived_mean_pitch_moment_nNm": null,
+      "mean_body_pitch_rate_deg_s": 0.0,
+      "side_view_nose_rotation_deg": 0.0,
+      "remaining_forward_shift_mm": 0.0005326597757983936
+    }
+  ],
+  "estimated_release_phase_pitch_momentum_surplus_Nms": 1.347921800808735e-12,
+  "predicted_rest_release_delay_ms": 2.5714285714285716,
+  "predicted_rest_release_surplus_Nms": 7.427217756177275e-13,
+  "final_held_beat": {
+    "start_ms_after_release": -5.016782396395855,
+    "end_ms_after_release": 0.0,
+    "pitch_moment_nNm": 0.003979301216030095,
+    "dorsal_force_uN": 7.47062458408014,
+    "momentum_derived_mean_pitch_moment_nNm": null,
+    "mean_body_pitch_rate_deg_s": 0.0,
+    "side_view_nose_rotation_deg": 0.0,
+    "remaining_forward_shift_mm": 0.0005326597757983936
+  },
+  "final_two_held_beats": {
+    "start_ms_after_release": -10.028155370370023,
+    "end_ms_after_release": 0.0,
+    "pitch_moment_nNm": -2.1398168475398967e-05,
+    "dorsal_force_uN": 7.643970961945941,
+    "momentum_derived_mean_pitch_moment_nNm": null,
+    "mean_body_pitch_rate_deg_s": 0.0,
+    "side_view_nose_rotation_deg": 0.0,
+    "remaining_forward_shift_mm": -2.799352402295311e-06
+  },
+  "free_beats": [
+    {
+      "start_ms_after_release": 1.7220459685546654,
+      "end_ms_after_release": 6.743528871987099,
+      "pitch_moment_nNm": -0.010146625658149735,
+      "dorsal_force_uN": 7.3232733490048405,
+      "momentum_derived_mean_pitch_moment_nNm": -0.012263711001429076,
+      "mean_body_pitch_rate_deg_s": 59.15613416477664,
+      "side_view_nose_rotation_deg": 0.2966835231623932,
+      "remaining_forward_shift_mm": -0.0013855314658613093
+    },
+    {
+      "start_ms_after_release": 6.743528871987099,
+      "end_ms_after_release": 11.759622632599033,
+      "pitch_moment_nNm": -0.11966320316068366,
+      "dorsal_force_uN": 7.2152669606891,
+      "momentum_derived_mean_pitch_moment_nNm": -0.11267438092271997,
+      "mean_body_pitch_rate_deg_s": 54.17887316888222,
+      "side_view_nose_rotation_deg": 0.26854627805467857,
+      "remaining_forward_shift_mm": -0.016584722895582944
+    },
+    {
+      "start_ms_after_release": 11.759622632599033,
+      "end_ms_after_release": 16.752005539074936,
+      "pitch_moment_nNm": -0.1373141475035759,
+      "dorsal_force_uN": 7.583973049227325,
+      "momentum_derived_mean_pitch_moment_nNm": -0.12335653126598682,
+      "mean_body_pitch_rate_deg_s": -40.47059143362912,
+      "side_view_nose_rotation_deg": -0.21247719946883592,
+      "remaining_forward_shift_mm": -0.01810583273599131
+    },
+    {
+      "start_ms_after_release": 16.752005539074936,
+      "end_ms_after_release": 21.723893972621823,
+      "pitch_moment_nNm": -0.016098967991785316,
+      "dorsal_force_uN": 8.088090124770597,
+      "momentum_derived_mean_pitch_moment_nNm": -0.026998142404567927,
+      "mean_body_pitch_rate_deg_s": -177.9845451438796,
+      "side_view_nose_rotation_deg": -0.903554179757748,
+      "remaining_forward_shift_mm": -0.0019904535858818627
+    },
+    {
+      "start_ms_after_release": 21.723893972621823,
+      "end_ms_after_release": 26.701142708962884,
+      "pitch_moment_nNm": 0.06894098609268963,
+      "dorsal_force_uN": 7.98265239309053,
+      "momentum_derived_mean_pitch_moment_nNm": 0.06900551552052808,
+      "mean_body_pitch_rate_deg_s": -212.42660147169732,
+      "side_view_nose_rotation_deg": -1.091203695995624,
+      "remaining_forward_shift_mm": 0.008636350763859171
+    },
+    {
+      "start_ms_after_release": 26.701142708962884,
+      "end_ms_after_release": 31.701780095300577,
+      "pitch_moment_nNm": 0.0635919324766469,
+      "dorsal_force_uN": 7.41255915991067,
+      "momentum_derived_mean_pitch_moment_nNm": 0.05507741335586126,
+      "mean_body_pitch_rate_deg_s": -128.25509324589135,
+      "side_view_nose_rotation_deg": -0.6862202282443164,
+      "remaining_forward_shift_mm": 0.008578944343617658
+    },
+    {
+      "start_ms_after_release": 31.701780095300577,
+      "end_ms_after_release": 36.71408869748357,
+      "pitch_moment_nNm": 0.17294436113171588,
+      "dorsal_force_uN": 7.023530139752591,
+      "momentum_derived_mean_pitch_moment_nNm": 0.17151390585097473,
+      "mean_body_pitch_rate_deg_s": 27.140619591887315,
+      "side_view_nose_rotation_deg": 0.05428334140676583,
+      "remaining_forward_shift_mm": 0.02462356645312381
+    },
+    {
+      "start_ms_after_release": 36.71408869748357,
+      "end_ms_after_release": 41.73503011429037,
+      "pitch_moment_nNm": -0.08385588066817408,
+      "dorsal_force_uN": 7.039965802613861,
+      "momentum_derived_mean_pitch_moment_nNm": -0.0836406197968421,
+      "mean_body_pitch_rate_deg_s": 60.88231603182162,
+      "side_view_nose_rotation_deg": 0.19767469700279605,
+      "remaining_forward_shift_mm": -0.011911404546459491
+    },
+    {
+      "start_ms_after_release": 41.73503011429037,
+      "end_ms_after_release": 46.77584851876816,
+      "pitch_moment_nNm": -0.2743328228591394,
+      "dorsal_force_uN": 6.790048840466831,
+      "momentum_derived_mean_pitch_moment_nNm": -0.2736492351918395,
+      "mean_body_pitch_rate_deg_s": 17.371842434528983,
+      "side_view_nose_rotation_deg": -0.03462467720210327,
+      "remaining_forward_shift_mm": -0.04040218698048104
+    },
+    {
+      "start_ms_after_release": 46.77584851876816,
+      "end_ms_after_release": 51.837810281209244,
+      "pitch_moment_nNm": -0.3328991163955101,
+      "dorsal_force_uN": 6.709719147915467,
+      "momentum_derived_mean_pitch_moment_nNm": -0.3521942633244459,
+      "mean_body_pitch_rate_deg_s": -91.53899055664941,
+      "side_view_nose_rotation_deg": -0.6028216733657175,
+      "remaining_forward_shift_mm": -0.04961446359478893
+    },
+    {
+      "start_ms_after_release": 51.837810281209244,
+      "end_ms_after_release": 56.89248603604046,
+      "pitch_moment_nNm": -0.19925363835515872,
+      "dorsal_force_uN": 6.75987382412849,
+      "momentum_derived_mean_pitch_moment_nNm": -0.19394996478122586,
+      "mean_body_pitch_rate_deg_s": -211.61925092030444,
+      "side_view_nose_rotation_deg": -1.2381816894006974,
+      "remaining_forward_shift_mm": -0.02947594045970929
+    }
+  ],
+  "first_three_complete_free_beats": {
+    "start_ms_after_release": 1.7220459685546654,
+    "end_ms_after_release": 16.752005539074936,
+    "pitch_moment_nNm": -0.08893688306754087,
+    "dorsal_force_uN": 7.373821891934223,
+    "momentum_derived_mean_pitch_moment_nNm": -0.08267555920677988,
+    "mean_body_pitch_rate_deg_s": 24.402802508675027,
+    "side_view_nose_rotation_deg": 0.35275260174823586,
+    "remaining_forward_shift_mm": -0.012061165074359002
+  },
+  "first_seven_complete_free_beats": {
+    "start_ms_after_release": 1.7220459685546654,
+    "end_ms_after_release": 36.71408869748357,
+    "pitch_moment_nNm": 0.0031786401040284156,
+    "dorsal_force_uN": 7.517268889711788,
+    "momentum_derived_mean_pitch_moment_nNm": 0.0029068994193180106,
+    "mean_body_pitch_rate_deg_s": -59.46398354968929,
+    "side_view_nose_rotation_deg": -2.2739421608426866,
+    "remaining_forward_shift_mm": 0.00042284507188225436
+  },
+  "free_interval": {
+    "start_ms_after_release": 0.0,
+    "end_ms_after_release": 60.000000000009315,
+    "pitch_moment_nNm": -0.14074294304308693,
+    "dorsal_force_uN": 7.195425980067166,
+    "momentum_derived_mean_pitch_moment_nNm": -0.1426131815023113,
+    "mean_body_pitch_rate_deg_s": -65.24953046644201,
+    "side_view_nose_rotation_deg": -4.715550116926281,
+    "remaining_forward_shift_mm": -0.019560057101966486
+  },
+  "free_complete_beats": {
+    "start_ms_after_release": 1.7220459685546654,
+    "end_ms_after_release": 56.89248603604046,
+    "pitch_moment_nNm": -0.07948016045923745,
+    "dorsal_force_uN": 7.263900103479615,
+    "momentum_derived_mean_pitch_moment_nNm": -0.08085490124014001,
+    "mean_body_pitch_rate_deg_s": -58.374465944757205,
+    "side_view_nose_rotation_deg": -3.9518955038084087,
+    "remaining_forward_shift_mm": -0.010941802520269269
+  },
+  "first_dorsal_axis_below_horizontal": null,
+  "pitch_deg_by_ms_after_release": {
+    "0": 40.254347122068744,
+    "5": 40.547402783370025,
+    "10": 40.89394342521587,
+    "15": 40.81346113733567,
+    "20": 39.997619390097356,
+    "22": 41.94261580802824,
+    "25": 38.88244218221616,
+    "30": 38.11796231393237,
+    "45": 38.408357297160265,
+    "60": 35.538797005151544
+  },
+  "nose_sagittal_heading_deg_at_release_and_end": [
+    40.254347122068744,
+    35.53879700514246
+  ],
+  "free_heading_excursion_deg": 7.855737863632591
+}

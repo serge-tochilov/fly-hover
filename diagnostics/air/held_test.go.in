@@ -1,0 +1,153 @@
+package main
+
+import (
+	"bufio"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"testing"
+)
+
+// Root velocity and the two spatial coefficients of rigid-point normal acceleration.
+type heldSample [2][5]float64
+
+func (p *modeSpec) heldStep(s *flexWing, motion [5]float64, h, dampingRatio float64, previous *modalArray) {
+	omega := vector{motion[0], motion[1], motion[2]}
+	half := .5 * h
+	var base, inv, a, eta, vel modalArray
+	for j, w := range p.W {
+		stiffness := w*w - omega[0]*omega[0] - omega[1]*omega[1]
+		damping := 2 * dampingRatio * w
+		inv[j] = 1 / (1 + half*damping + half*half*stiffness)
+		base[j] = -(p.SX[j]*motion[3] + p.SY[j]*motion[4] + stiffness*(s.eta[j]+half*s.velocity[j]) + damping*s.velocity[j])
+		a[j] = inv[j] * base[j]
+	}
+	if p.air != nil {
+		a = *previous
+		for iter := 0; iter < 3; iter++ {
+			for j := range p.W {
+				vel[j] = s.velocity[j] + half*a[j]
+				eta[j] = s.eta[j] + half*vel[j]
+			}
+			load := p.air.evaluate(omega, &eta, &vel)
+			for j := range p.W {
+				a[j] = inv[j] * (base[j] + load.elastic[j])
+			}
+		}
+	}
+	for j := range p.W {
+		s.eta[j] += h * (s.velocity[j] + half*a[j])
+		s.velocity[j] += h * a[j]
+	}
+	*previous = a
+}
+
+func TestIdenticalHingeMotion(t *testing.T) {
+	tag := os.Getenv("VAC_CASE")
+	if tag == "" {
+		tag = "base-32"
+	}
+	readJSON := func(file string, v any) {
+		t.Helper()
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = json.Unmarshal(b, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var p modeSpec
+	readJSON("modes-"+tag+".json", &p)
+	sourceName := os.Getenv("HELD_SOURCE")
+	path := "held-motion"
+	output := "held-" + tag + ".csv"
+	if sourceName != "" {
+		if sourceName != "air" && sourceName != "vacuum" {
+			t.Fatal("unknown hinge trajectory")
+		}
+		path += "-" + sourceName + "-" + tag
+		output = "held-" + sourceName + "-" + tag + ".csv"
+	}
+	var info struct {
+		Dt, T0      float64
+		First, Last int
+	}
+	readJSON(path+".json", &info)
+	grid, err := buildWing(fixture(t).Geometry, spanCells, chordCells)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.Open(path + ".bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	stat, err := source.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bytesPerFrame = 2 * 5 * 8
+	if stat.Size()%bytesPerFrame != 0 {
+		t.Fatal("incomplete motion frame")
+	}
+	trace := make([]heldSample, stat.Size()/bytesPerFrame)
+	if err = binary.Read(source, binary.LittleEndian, trace); err != nil {
+		t.Fatal(err)
+	}
+	first, last := info.First, info.Last
+	if first < 0 || last >= len(trace) {
+		t.Fatal("missing complete measurement cycle")
+	}
+	out, err := os.Create(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	f := bufio.NewWriter(out)
+	fmt.Fprint(f, "medium,time,side")
+	for j := range p.Mid {
+		fmt.Fprintf(f, ",z%d", j)
+	}
+	fmt.Fprintln(f)
+	substeps := 5
+	if sourceName == "vacuum" {
+		substeps = 20
+	}
+	for _, medium := range []string{"vacuum", "air"} {
+		if medium == "air" {
+			p.air = preparePanelAir(grid, &p, standardAir)
+		}
+		var state [2]flexWing
+		var lastAccel [2]modalArray
+		for i := 0; i < last; i++ {
+			for side := range state {
+				if i >= first {
+					fmt.Fprintf(f, "%s,%.10f,%d", medium, info.T0+float64(i)*info.Dt, side)
+					for _, z := range p.section(&state[side]) {
+						fmt.Fprintf(f, ",%.12g", z)
+					}
+					fmt.Fprintln(f)
+				}
+				for sub := 0; sub < substeps; sub++ {
+					fraction := (float64(sub) + .5) / float64(substeps)
+					var motion [5]float64
+					for axis, v := range trace[i][side] {
+						motion[axis] = v + fraction*(trace[i+1][side][axis]-v)
+					}
+					p.heldStep(&state[side], motion, info.Dt/float64(substeps), .05, &lastAccel[side])
+				}
+				for j := range p.W {
+					if math.IsNaN(state[side].eta[j]) || math.IsInf(state[side].eta[j], 0) {
+						t.Fatalf("nonfinite %s response at %.8f s, side %d", medium, info.T0+float64(i)*info.Dt, side)
+					}
+				}
+			}
+		}
+	}
+	if err = f.Flush(); err != nil {
+		t.Fatal(err)
+	}
+}

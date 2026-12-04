@@ -1,0 +1,20 @@
+RoboFly kinematics: Melis, Siwanowicz and Dickinson. CaltechDATA, doi:10.22002/aypcy-ck464.
+FlyRanch body and wing geometry: https://github.com/FlyRanch/mpc-simulations
+FlyRanch angle convention: https://github.com/FlyRanch/melis-etal-robofly
+
+Geometry and reference software: Copyright © 2022 Johan Miles.
+React, React DOM and Scheduler: Copyright (c) Meta Platforms, Inc. and affiliates.
+
+The FlyBody anatomical geometry in diagnostics/flight/anatomy is derived from
+the flybody entry of google-deepmind/mujoco_menagerie, revision
+fb36886b3023db08c198264e1e9956ab202c3e3b. Its Apache License 2.0 is included
+in diagnostics/flight/anatomy/FlyBody-LICENSE.txt. The compact meshes, body
+coordinates, and flow proxies were produced by diagnostics/flight/flybody.py.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
