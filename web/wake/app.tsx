@@ -18,7 +18,7 @@ function WakeViewer({data, wings, flow, membrane, loads}: Source) {
   const [playing, setPlaying] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [count, setCount] = useState(lines?.displaySites ?? data.instantons.displaySlots);
   const [releaseAxes, setReleaseAxes] = useState(true), [comAxes, setComAxes] = useState(true);
-  const [rate, setRate] = useState(30);
+  const [rate, setRate] = useState(10);
   const [error, setError] = useState("");
   const live = useRef<Playback>({index: 0, playing, rate, count, seek: 0, reset: 0});
   const last = data.times.length - 1;
@@ -27,14 +27,15 @@ function WakeViewer({data, wings, flow, membrane, loads}: Source) {
     try { scene = new WakeScene(canvas.current!, axes.current!, data, wings, flow, membrane, loads); }
     catch (e) { setError(String(e)); return; }
     let shown = -1, raf = 0, readyAt = 0;
-    let oldSeek = -1, oldReset = 0;
+    let oldSeek = -1, oldReset = 0, oldRate = live.current.rate;
     function tick(now: number) {
       const state = live.current;
       if (oldReset !== state.reset) {
         scene.reset(); oldReset = state.reset;
       }
-      if (oldSeek !== state.seek) {
+      if (oldSeek !== state.seek || oldRate !== state.rate) {
         oldSeek = state.seek;
+        oldRate = state.rate;
         readyAt = shown === state.index ? now + 1000 / state.rate : now;
       }
       if (state.playing && shown === state.index && now >= readyAt) {
@@ -90,7 +91,7 @@ function WakeViewer({data, wings, flow, membrane, loads}: Source) {
           <div className="ticks"><span>0 ms · Release</span><span>{Number(elapsed(last).toFixed(2))} ms</span></div>
           <div className="play-row">
             <button className="play" onClick={toggle} disabled={!!error}>{playing ? "Pause" : "Play"}</button>
-            <label className="play-rate">Playback <select value={rate} onChange={e => { live.current.rate = +e.target.value; setRate(+e.target.value); }}>{[10, 30, 60].map(n => <option key={n} value={n}>{n} fps</option>)}</select></label>
+            <label className="play-rate">Playback <select value={rate} onChange={e => { live.current.rate = +e.target.value; setRate(+e.target.value); }}>{[2, 5, 10].map(n => <option key={n} value={n}>{n} fps</option>)}</select></label>
           </div>
         </div>
       </section>

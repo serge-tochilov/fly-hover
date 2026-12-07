@@ -8,22 +8,24 @@ A fruit fly beats two flexible wings in a shared volume of air. Recorded motor-n
 
 ## Reading the flight
 
-Drag to orbit, Ctrl-drag to pan, and scroll to zoom. Pause and scrub to compare the wings at stroke reversal. Highlights travel with the local airflow. Green marks stronger vorticity, red marks aerodynamic pressure load, and blue marks wing bending. The release axes stay in the laboratory frame while the body axes move with the fly. The eight plots share the recording clock.
+Drag to orbit, Ctrl-drag to pan, and scroll to zoom. Playback starts at 10 fps. Select 2 or 5 fps to follow a stroke more slowly, or pause and scrub to compare individual frames. Highlights travel with the local airflow. Green marks stronger vorticity, red marks aerodynamic pressure load, and blue marks wing bending. The release axes stay in the laboratory frame while the body axes move with the fly. The eight plots share the recording clock.
 
 The recording spans **60 ms in 421 frames** at intervals of **0.143 ms**. Across 11 complete free wingbeats, mean upward aerodynamic force supported **98.7% of body weight**. The fly stayed upright, rose 0.10 mm, and drifted 0.99 mm to the right. The simulation also reveals a limitation of the geometry. Near stroke reversal the inner wing intersects the body or legs in 234 recorded poses. The replay preserves the original wing outline. [Flight measurements](results/summary.json) · [Wing clearance](results/wing-clearance.json)
 
 ## Run locally
 
-The replay runs in a WebGL 2 browser. The 473 MiB release includes the built viewer and all display data. From a fresh checkout, download it and start a local static server. The simulation ran before recording, so replay works on a machine without CUDA.
+The replay runs in a WebGL 2 browser. The 473 MiB release includes the built viewer and all display data. From a fresh checkout, download the recording, build the current viewer, and start a local static server. The simulation ran before recording, so replay works on a machine without CUDA.
 
 ```sh
 git clone https://github.com/serge-tochilov/fly-hover.git
 cd fly-hover
 bash scripts/fetch-replay.sh
+npm ci
+npm run build
 python3 -m http.server 8081 --bind 127.0.0.1 --directory build/replay
 ```
 
-Open [localhost:8081](http://127.0.0.1:8081/). To edit the TypeScript viewer, run `npm ci` and `npm run build` in the checkout, then refresh. The wake downloads in blocks of 8 frames as you play or seek. The [release checksum](data/replay.sha256) covers the full portable replay.
+Open [localhost:8081](http://127.0.0.1:8081/). After editing the TypeScript viewer, run `npm run build` and refresh. The wake downloads in blocks of 8 frames as you play or seek. The [release checksum](data/replay.sha256) covers the full portable replay.
 
 ## How it works
 
