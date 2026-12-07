@@ -164,7 +164,7 @@ export class WakeScene {
     this.world.add(left.foil, right.foil);
     this.wingSurfaces = [left, right];
     if (flow instanceof WaveRecording) {
-      this.lines = new WakeLines(flow, data.waveLines!.displaySites);
+      this.lines = new WakeLines(flow, flow.sites);
       this.world.add(this.lines);
     } else {
       this.dots = new InstantonDots(flow, data.instantons);

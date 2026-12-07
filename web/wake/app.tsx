@@ -16,7 +16,7 @@ function WakeViewer({data, wings, flow, membrane, loads}: Source) {
   const slots = lines?.sites ?? data.instantons.slots;
   const [frame, setFrame] = useState(0), [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const [count, setCount] = useState(lines?.displaySites ?? data.instantons.displaySlots);
+  const [count, setCount] = useState(lines?.sites ?? data.instantons.displaySlots);
   const [releaseAxes, setReleaseAxes] = useState(true), [comAxes, setComAxes] = useState(true);
   const [rate, setRate] = useState(10);
   const [error, setError] = useState("");

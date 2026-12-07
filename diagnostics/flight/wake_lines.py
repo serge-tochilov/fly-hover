@@ -11,7 +11,7 @@ import numpy as np
 
 
 SITES = 262144
-DISPLAY_FRACTION = 0.50
+DISPLAY_FRACTION = 1.0
 MAGIC = b"WAV2"
 SEED = 71206
 # Displacements from the fixed seed to the midpoint and tip are in 0.1 micrometres.
